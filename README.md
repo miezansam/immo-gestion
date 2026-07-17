@@ -86,12 +86,6 @@ Le projet est déployé sur **Railway**, avec un build configuré via `nixpacks.
 
 ---
 
-## 📸 Aperçu
-
-*(Ajoute ici des captures d'écran de l'application : page d'accueil, tableau de bord, gestion des loyers, etc.)*
-
----
-
 ## 👤 Auteur
 
 Développé par **Miézan_Sam** dans le cadre d'un projet personnel de gestion locative.
