@@ -1,59 +1,97 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# ImmoGestion 🏢
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+**ImmoGestion** est une application web de gestion locative développée avec **Laravel**, pensée pour le contexte immobilier ivoirien (Cocody, Plateau, etc.). Elle permet aux propriétaires et gestionnaires de biens de centraliser le suivi de leur parc immobilier, l'encaissement des loyers et la gestion de la maintenance sur une plateforme unique et sécurisée.
 
-## About Laravel
+🔗 **Démo en ligne :** [immo-gestion-production.up.railway.app](https://immo-gestion-production.up.railway.app/)
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+---
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## ✨ Fonctionnalités
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- **Parc immobilier** — Enregistrement des villas, appartements et bureaux, avec suivi du statut en temps réel (disponible / occupé).
+- **Loyers & quittances** — Encaissement des loyers et génération automatique de quittances professionnelles au format PDF.
+- **Maintenance** — Suivi des pannes et interventions techniques pour ne plus laisser un incident sans réponse.
+- **Authentification** — Connexion et inscription sécurisées pour les utilisateurs (propriétaires / gestionnaires).
 
-## Learning Laravel
+---
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+## 🛠️ Stack technique
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+- **Backend :** Laravel 12 (PHP ^8.2)
+- **Authentification :** Laravel Breeze
+- **Frontend :** Blade + Tailwind CSS + Vite
+- **Génération PDF :** barryvdh/laravel-dompdf (quittances de loyer)
+- **Tests :** PHPUnit / Pest-ready, Faker pour les seeders
+- **Outils dev :** Laravel Pint (style de code), Laravel Sail, Laravel Pail (logs)
+- **Déploiement :** [Railway](https://railway.app/) (build via Nixpacks)
 
-## Laravel Sponsors
+---
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+## 🚀 Installation
 
-### Premium Partners
+### Prérequis
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+- PHP >= 8.1
+- Composer
+- Node.js & NPM
+- Une base de données (MySQL/PostgreSQL)
 
-## Contributing
+### Étapes
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+```bash
+# Cloner le dépôt
+git clone https://github.com/miezansam/immo-gestion.git
+cd immo-gestion
 
-## Code of Conduct
+# Installation complète (composer + .env + clé + migrations + npm)
+composer run setup
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Ou étape par étape :
 
-## Security Vulnerabilities
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+# Configurer la base de données dans .env (DB_DATABASE, DB_USERNAME, DB_PASSWORD)
+php artisan migrate
+npm install
+npm run build
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+### Lancer le projet en développement
 
-## License
+```bash
+composer run dev
+```
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Cette commande démarre en parallèle le serveur Laravel, la queue, les logs (`artisan pail`) et Vite. L'application sera accessible sur `http://localhost:8000`.
+
+### Lancer les tests
+
+```bash
+composer run test
+```
+
+---
+
+## 📦 Déploiement
+
+Le projet est déployé sur **Railway**, avec un build configuré via `nixpacks.toml`. Pour déployer ta propre instance :
+
+1. Crée un nouveau projet sur [Railway](https://railway.app/).
+2. Connecte ton dépôt GitHub (`miezansam/immo-gestion`).
+3. Ajoute les variables d'environnement nécessaires (`APP_KEY`, `APP_URL`, `DB_*`, etc.).
+4. Railway détecte `nixpacks.toml` et build/déploie automatiquement à chaque push sur `master`.
+
+---
+
+## 👤 Auteur
+
+Développé par **Miézan_Sam** dans le cadre d'un projet personnel de gestion locative.
+
+---
+
+## 📄 Licence
+
+Ce projet est distribué sous licence MIT. Voir le fichier `LICENSE` pour plus de détails.
