@@ -80,7 +80,7 @@ composer run test
 Le projet est déployé sur **Railway**, avec un build configuré via `nixpacks.toml`. Pour déployer ta propre instance :
 
 1. Crée un nouveau projet sur [Railway](https://railway.app/).
-2. Connecte ton dépôt GitHub (`miezansam/immo-gestion`).
+2. Connecte ton dépôt GitHub.
 3. Ajoute les variables d'environnement nécessaires (`APP_KEY`, `APP_URL`, `DB_*`, etc.).
 4. Railway détecte `nixpacks.toml` et build/déploie automatiquement à chaque push sur `master`.
 
