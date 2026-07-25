@@ -1,4 +1,10 @@
 # ImmoGestion 🏢
+![Laravel](https://img.shields.io/badge/Laravel-FF2D20?logo=laravel&logoColor=white)
+![PHP](https://img.shields.io/badge/PHP-777BB4?logo=php&logoColor=white)
+![Blade](https://img.shields.io/badge/Blade-Templating-red)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?logo=tailwindcss&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-Build_Tool-646CFF?logo=vite&logoColor=white)
+![PHPUnit](https://img.shields.io/badge/PHPUnit-Testing-3776AB)
 
 **ImmoGestion** est une application web de gestion locative développée avec **Laravel**, pensée pour le contexte immobilier ivoirien (Cocody, Plateau, etc.). Elle permet aux propriétaires et gestionnaires de biens de centraliser le suivi de leur parc immobilier, l'encaissement des loyers et la gestion de la maintenance sur une plateforme unique et sécurisée.
 
@@ -8,10 +14,10 @@
 
 ## ✨ Fonctionnalités
 
-- **Parc immobilier** — Enregistrement des villas, appartements et bureaux, avec suivi du statut en temps réel (disponible / occupé).
-- **Loyers & quittances** — Encaissement des loyers et génération automatique de quittances professionnelles au format PDF.
-- **Maintenance** — Suivi des pannes et interventions techniques pour ne plus laisser un incident sans réponse.
-- **Authentification** — Connexion et inscription sécurisées pour les utilisateurs (propriétaires / gestionnaires).
+- **Parc immobilier** : Enregistrement des villas, appartements et bureaux, avec suivi du statut en temps réel (disponible / occupé).
+- **Loyers & quittances** : Encaissement des loyers et génération automatique de quittances professionnelles au format PDF.
+- **Maintenance** : Suivi des pannes et interventions techniques pour ne plus laisser un incident sans réponse.
+- **Authentification** : Connexion et inscription sécurisées pour les utilisateurs (propriétaires / gestionnaires).
 
 ---
 
@@ -88,7 +94,7 @@ Le projet est déployé sur **Railway**, avec un build configuré via `nixpacks.
 
 ## 👤 Auteur
 
-Développé par **Miézan_Sam** dans le cadre d'un projet personnel de gestion locative.
+Développé par **Miézan Sam** dans le cadre d'un projet personnel de gestion locative.
 
 ---
 
