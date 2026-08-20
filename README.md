@@ -97,7 +97,3 @@ Le projet est déployé sur **Railway**, avec un build configuré via `nixpacks.
 Développé par **Miézan Sam** dans le cadre d'un projet personnel de gestion locative.
 
 ---
-
-## 📄 Licence
-
-Ce projet est distribué sous licence MIT. Voir le fichier `LICENSE` pour plus de détails.
