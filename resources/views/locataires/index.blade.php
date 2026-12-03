@@ -3,13 +3,13 @@
 @section('title', 'Gestion des Locataires')
 
 @section('content')
-    <div class="max-w-7xl mx-auto px-4 py-10" x-data="{ openModal: {{ $errors->any() ? 'true' : 'false' }} }">
+    <div class="max-w-7xl mx-auto px-4 py-10">
 
         <div class="mb-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-                <h1 class="text-3xl font-black text-gray-900 uppercase tracking-tighter">Locataires</h1>
-                <p class="text-emerald-600 font-bold uppercase text-[10px] tracking-[0.3em] mt-2 flex items-center">
-                    <span class="w-2 h-2 bg-emerald-500 rounded-full animate-ping mr-2"></span> liste des dossiers et
+                <h1 class="text-3xl font-semibold text-gray-900 tracking-tight">Locataires</h1>
+                <p class="text-emerald-600 font-bold text-xs tracking-normal mt-2 flex items-center">
+                    <span class="w-2 h-2 bg-emerald-500 rounded-full mr-2"></span> liste des dossiers et
                     gestion des locataires
                 </p>
             </div>
@@ -22,11 +22,11 @@
 
                     <input type="text" name="search" value="{{ request('search') }}"
                         placeholder="Nom, prénom ou téléphone..."
-                        class="w-full bg-white border border-gray-100 py-5 pl-14 pr-28 rounded-[2rem] shadow-sm focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 font-black text-[11px] uppercase tracking-wider text-slate-700 placeholder:text-slate-300 placeholder:font-bold transition-all outline-none italic">
+                        class="w-full bg-white border border-gray-100 py-5 pl-14 pr-28 rounded-xl shadow-sm focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 font-semibold text-xs tracking-wider text-slate-700 placeholder:text-slate-300 placeholder:font-bold transition-all outline-none ">
 
                     <div class="absolute right-2">
                         <button type="submit"
-                            class="bg-emerald-500 text-white px-5 py-3 rounded-[1.5rem] font-black text-[9px] uppercase tracking-widest hover:bg-emerald-600 transition-all active:scale-95">
+                            class="bg-emerald-500 text-white px-5 py-3 rounded-lg font-semibold text-xs tracking-normal hover:bg-emerald-600 transition-all active:scale-95">
                             Rechercher
                         </button>
                     </div>
@@ -36,14 +36,14 @@
                     @if ($locataires->isEmpty())
                         {{-- Cas : Aucun résultat trouvé --}}
                         <a href="{{ route('locataires.index') }}"
-                            class="absolute -bottom-6 left-6 text-[9px] font-black text-red-500 uppercase tracking-tighter hover:text-red-700 transition-colors">
+                            class="absolute -bottom-6 left-6 text-xs font-semibold text-red-500 tracking-tight hover:text-red-700 transition-colors">
                             <i class="fas fa-times-circle mr-1"></i> Aucun élément trouvé pour "{{ request('search') }}".
                             Réinitialiser la recherche.
                         </a>
                     @else
                         {{-- Cas : Résultats trouvés, on affiche un bouton pour annuler --}}
                         <a href="{{ route('locataires.index') }}"
-                            class="absolute -bottom-6 left-6 text-[9px] font-black text-emerald-500 uppercase tracking-tighter hover:text-emerald-700 transition-colors">
+                            class="absolute -bottom-6 left-6 text-xs font-semibold text-emerald-500 tracking-tight hover:text-emerald-700 transition-colors">
                             <i class="fas fa-check-circle mr-1"></i> {{ $locataires->count() }} résultat(s) trouvé(s).
                             Cliquez pour effacer.
                         </a>
@@ -51,22 +51,21 @@
                 @endif
             </form>
 
-            <button @click="openModal = true"
-                class="px-8 py-4 bg-emerald-500 text-white rounded-2xl font-black text-[11px] uppercase tracking-widest hover:bg-emerald-600 hover:-translate-y-1 transition-all shadow-lg shadow-emerald-100 flex items-center">
-                <i class="fas fa-plus-circle mr-2 text-lg"></i> Nouveau Dossier
+            <button type="button" onclick="openModal('nouveau-locataire')" class="btn-primary shrink-0 py-3">
+                <i class="fa-solid fa-plus text-xs"></i> Nouveau locataire
             </button>
 
         </div>
 
         {{-- Liste des Locataires (Tableau de ta capture) --}}
-        <div class="bg-white rounded-[3rem] shadow-sm border border-gray-100 overflow-hidden">
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
             <table class="w-full text-left border-collapse">
                 <thead>
                     <tr class="bg-gray-50/50">
-                        <th class="px-8 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest">Locataire</th>
-                        <th class="px-8 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest">Contact</th>
-                        <th class="px-8 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest">Bail Actif</th>
-                        <th class="px-8 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right">
+                        <th class="px-8 py-6 text-xs font-semibold text-gray-400 tracking-normal">Locataire</th>
+                        <th class="px-8 py-6 text-xs font-semibold text-gray-400 tracking-normal">Contact</th>
+                        <th class="px-8 py-6 text-xs font-semibold text-gray-400 tracking-normal">Bail Actif</th>
+                        <th class="px-8 py-6 text-xs font-semibold text-gray-400 tracking-normal text-right">
                             Actions</th>
                     </tr>
                 </thead>
@@ -76,7 +75,7 @@
                             <td class="px-8 py-6">
                                 <div class="flex items-center gap-4">
                                     <div
-                                        class="w-10 h-10 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700 font-black text-xs border border-gray-100 shadow-sm overflow-hidden">
+                                        class="w-10 h-10 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700 font-semibold text-xs border border-gray-100 shadow-sm overflow-hidden">
                                         @if ($locataire->photo)
                                             <img src="{{ asset('storage/' . $locataire->photo) }}"
                                                 class="w-full h-full object-cover">
@@ -85,26 +84,26 @@
                                         @endif
                                     </div>
                                     <div>
-                                        <div class="font-black text-gray-900 uppercase text-sm italic">
+                                        <div class="font-semibold text-gray-900 text-sm ">
                                             {{ $locataire->nom }} {{ $locataire->prenoms }}</div>
-                                        <div class="text-[9px] text-gray-400 font-bold uppercase tracking-tighter">
+                                        <div class="text-xs text-gray-400 font-bold tracking-tight">
                                             {{ $locataire->profession }}</div>
                                     </div>
                                 </div>
                             </td>
                             <td class="px-8 py-6">
                                 <div class="text-sm font-bold text-gray-700">{{ $locataire->telephone }}</div>
-                                <div class="text-[10px] text-gray-400 font-medium">{{ $locataire->email }}</div>
+                                <div class="text-xs text-gray-400 font-medium">{{ $locataire->email }}</div>
                             </td>
                             <td class="px-8 py-6">
                                 @php $contratActif = $locataire->contrats->where('statut', 'actif')->first() @endphp
                                 @if ($contratActif)
                                     <span
-                                        class="inline-block px-3 py-1 bg-emerald-50 text-emerald-600 rounded-lg text-[9px] font-black uppercase tracking-tighter italic border border-emerald-100">
+                                        class="inline-block px-3 py-1 bg-emerald-50 text-emerald-600 rounded-lg text-xs font-semibold tracking-tight border border-emerald-100">
                                         {{ $contratActif->bien->titre }}
                                     </span>
                                 @else
-                                    <span class="text-[9px] font-bold text-gray-300 uppercase tracking-widest">En
+                                    <span class="text-xs font-bold text-gray-300 tracking-normal">En
                                         attente</span>
                                 @endif
                             </td>
@@ -128,315 +127,6 @@
             {{ $locataires->links() }}
         </div>
 
-        <div x-show="openModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
-            <div class="flex items-start justify-center min-h-screen p-4 py-8">
-                <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm" @click="openModal = false"></div>
-
-                <div class="relative bg-gray-50 w-full max-w-6xl rounded-[3.5rem] shadow-2xl overflow-hidden"
-                    x-transition:enter="transition ease-out duration-300 transform"
-                    x-transition:enter-start="scale-95 opacity-0" x-transition:enter-end="scale-100 opacity-100">
-
-                    <form action="{{ route('locataires.store') }}" method="POST" enctype="multipart/form-data">
-                        @csrf
-
-                        {{-- HEADER FIXE --}}
-                        <div class="bg-white px-10 py-6 border-b border-gray-100 flex justify-between items-center">
-                            <div>
-                                <h2 class="text-2xl font-black text-gray-900 uppercase tracking-tighter">Création Dossier
-                                    Locataire</h2>
-                                <p class="text-emerald-600 font-bold uppercase text-[9px] tracking-widest">Veuillez remplir
-                                    tous les champs obligatoires</p>
-                            </div>
-                            <button @click="openModal = false"
-                                class="w-12 h-12 rounded-2xl bg-gray-50 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-all">
-                                <i class="fas fa-times"></i>
-                            </button>
-                        </div>
-
-                        {{-- CONTENU SCROLLABLE --}}
-                        <div class="p-10 grid grid-cols-1 lg:grid-cols-12 gap-8">
-                            {{-- COLONNE GAUCHE --}}
-                            <div class="lg:col-span-8 space-y-8">
-                                <div class="bg-white p-8 rounded-[2.5rem] shadow-sm border border-gray-100">
-                                    <h3
-                                        class="text-xs font-black text-emerald-600 uppercase tracking-widest mb-8 flex items-center">
-                                        <span
-                                            class="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center mr-3"><i
-                                                class="fas fa-user"></i></span>
-                                        État Civil & Identité
-                                    </h3>
-                                    <div class="grid grid-cols-1 md:grid-cols-6 gap-6">
-                                        <div class="md:col-span-2">
-                                            <label
-                                                class="block text-[10px] font-black text-gray-400 uppercase mb-2">Civilité
-                                                *</label>
-                                            <select name="civilite"
-                                                class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold text-gray-700">
-                                                <option value="M">Monsieur</option>
-                                                <option value="Mme">Madame</option>
-                                                <option value="Mlle">Mademoiselle</option>
-                                            </select>
-                                        </div>
-                                        <div class="md:col-span-2">
-                                            <label class="block text-[10px] font-black text-gray-400 uppercase mb-2">Nom
-                                                *</label>
-                                            <input type="text" name="nom"
-                                                class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold uppercase"
-                                                required>
-                                        </div>
-                                        <div class="md:col-span-2">
-                                            <label class="block text-[10px] font-black text-gray-400 uppercase mb-2">Prénoms
-                                                *</label>
-                                            <input type="text" name="prenoms"
-                                                class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold"
-                                                required>
-                                        </div>
-                                        <div class="md:col-span-3">
-                                            <label class="block text-[10px] font-black text-gray-400 uppercase mb-2">Date
-                                                de naissance</label>
-                                            <input type="date" name="date_naissance"
-                                                class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold">
-                                        </div>
-                                        <div class="md:col-span-3">
-                                            <label class="block text-[10px] font-black text-gray-400 uppercase mb-2">Lieu
-                                                de naissance</label>
-                                            <input type="text" name="lieu_naissance"
-                                                class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold">
-                                        </div>
-                                        <div class="md:col-span-6">
-                                            <label
-                                                class="block text-[10px] font-black text-gray-400 uppercase mb-2">Situation
-                                                Matrimoniale</label>
-                                            <select name="situation_matrimoniale"
-                                                class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold">
-                                                <option value="celibataire">CELIBATAIRE</option>
-                                                <option value="marie">MARIE(E)</option>
-                                                <option value="divorce">DIVORCE(E)</option>
-                                                <option value="veuf">VEUF/VEUVE</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="bg-white p-8 rounded-[2.5rem] shadow-sm border border-gray-100">
-                                    <h3
-                                        class="text-xs font-black text-blue-600 uppercase tracking-widest mb-8 flex items-center">
-                                        <span
-                                            class="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center mr-3"><i
-                                                class="fas fa-id-card"></i></span>
-                                        Justificatifs d'identité
-                                    </h3>
-                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                        <div>
-                                            <label class="block text-[10px] font-black text-gray-400 uppercase mb-2">Type
-                                                de pièce *</label>
-                                            <select name="type_piece"
-                                                class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold"
-                                                required>
-                                                <option value="cni">CNI</option>
-                                                <option value="passeport">Passeport</option>
-                                                <option value="attestation_identite">Attestation</option>
-                                                <option value="carte_consulaire">Carte Consulaire</option>
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label class="block text-[10px] font-black text-gray-400 uppercase mb-2">Numéro
-                                                de pièce *</label>
-                                            <input type="text" name="numero_piece"
-                                                class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold"
-                                                required>
-                                        </div>
-                                        <div class="grid grid-cols-2 gap-4 md:col-span-2">
-                                            <div>
-                                                <label
-                                                    class="block text-[10px] font-black text-gray-400 uppercase mb-2">Délivrée
-                                                    le</label>
-                                                <input type="date" name="date_delivrance_piece"
-                                                    class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold text-xs">
-                                            </div>
-                                            <div>
-                                                <label
-                                                    class="block text-[10px] font-black text-gray-400 uppercase mb-2 text-red-500">Expire
-                                                    le</label>
-                                                <input type="date" name="date_expiration_piece"
-                                                    class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold text-xs">
-                                            </div>
-                                        </div>
-                                        <div class="md:col-span-2">
-                                            <label class="block text-[10px] font-black text-gray-400 uppercase mb-2">Lieu de délivrance</label>
-                                            <input type="text" name="lieu_delivrance_piece"
-                                                class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold text-xs">
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="bg-white p-8 rounded-[2.5rem] shadow-sm border border-gray-100">
-                                    <h3
-                                        class="text-xs font-black text-indigo-600 uppercase tracking-widest mb-8 flex items-center">
-                                        <span
-                                            class="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center mr-3"><i
-                                                class="fas fa-briefcase"></i></span>
-                                        Profil Professionnel
-                                    </h3>
-                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-                                        <div>
-                                            <label
-                                                class="block text-[10px] font-black text-gray-400 uppercase mb-2">Profession</label>
-                                            <input type="text" name="profession"
-                                                class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl font-bold">
-                                        </div>
-                                        <div>
-                                            <label
-                                                class="block text-[10px] font-black text-gray-400 uppercase mb-2 italic">Revenus
-                                                Mensuels (FCFA)</label>
-                                            <input type="number" name="revenus_mensuels"
-                                                class="w-full px-5 py-4 bg-indigo-50 border-none rounded-2xl font-black text-indigo-600 text-lg shadow-inner">
-                                        </div>
-                                    </div>
-                                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 bg-gray-50 p-6 rounded-3xl">
-                                        <div>
-                                            <label
-                                                class="block text-[9px] font-black text-gray-400 uppercase mb-2">Employeur</label>
-                                            <input type="text" name="employeur"
-                                                class="w-full px-4 py-3 bg-white border-none rounded-xl font-bold text-xs">
-                                        </div>
-                                        <div>
-                                            <label class="block text-[9px] font-black text-gray-400 uppercase mb-2">Tél.
-                                                Employeur</label>
-                                            <input type="text" name="telephone_employeur"
-                                                class="w-full px-4 py-3 bg-white border-none rounded-xl font-bold text-xs">
-                                        </div>
-                                        <div>
-                                            <label class="block text-[9px] font-black text-gray-400 uppercase mb-2">Adresse
-                                                Employeur</label>
-                                            <input type="text" name="adresse_employeur"
-                                                class="w-full px-4 py-3 bg-white border-none rounded-xl font-bold text-xs">
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {{-- COLONNE DROITE --}}
-                            <div class="lg:col-span-4 space-y-8">
-                                <div class="bg-gray-900 p-8 rounded-[3rem] shadow-2xl text-white">
-                                    <div class="flex justify-center mb-6">
-                                        <div class="relative group" x-data="{ photoPreview: null }">
-                                            <div
-                                                class="w-36 h-36 rounded-full bg-gray-800 border-4 border-emerald-500 overflow-hidden">
-                                                <img id="preview"
-                                                    :src="photoPreview ? photoPreview :
-                                                        'https://ui-avatars.com/api/?name=Locataire&background=0D8ABC&color=fff&size=128'"
-                                                    class="w-full h-full object-cover">
-                                            </div>
-                                            <label
-                                                class="absolute bottom-0 right-0 bg-emerald-500 p-3 rounded-full cursor-pointer hover:scale-110 transition-transform shadow-lg">
-                                                <i class="fas fa-camera text-sm text-white"></i>
-                                                <input type="file" name="photo" class="hidden"
-                                                    @change="const file = $event.target.files[0]; if (file) { const reader = new FileReader(); reader.onload = (e) => { photoPreview = e.target.result }; reader.readAsDataURL(file); }">
-                                            </label>
-                                        </div>
-                                    </div>
-                                    <div class="space-y-4">
-                                        <div>
-                                            <label class="block text-[9px] font-black uppercase text-gray-500 mb-2">Mobile
-                                                Principal *</label>
-                                            <input type="text" name="telephone"
-                                                class="w-full bg-white/10 border-none rounded-2xl py-4 px-5 font-black text-emerald-400 focus:ring-2 focus:ring-emerald-500 text-center text-lg"
-                                                required>
-                                        </div>
-                                        <div>
-                                            <label
-                                                class="block text-[9px] font-black uppercase text-gray-500 mb-2 text-center">Email
-                                                de contact</label>
-                                            <input type="email" name="email"
-                                                class="w-full bg-white/5 border-none rounded-2xl py-3 px-5 text-sm font-bold text-gray-300 text-center">
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="bg-orange-50 p-8 rounded-[2.5rem] border border-orange-100">
-                                    <h3
-                                        class="text-xs font-black text-orange-600 uppercase tracking-widest mb-6 flex items-center">
-                                        <span
-                                            class="w-8 h-8 rounded-lg bg-orange-100 flex items-center justify-center mr-3"><i
-                                                class="fas fa-ambulance"></i></span>
-                                        En cas d'urgence
-                                    </h3>
-                                    <div class="space-y-4">
-                                        <input type="text" name="personne_urgence_nom" placeholder="NOM DU CONTACT"
-                                            class="w-full px-5 py-4 bg-white border-none rounded-2xl font-bold text-[10px] uppercase shadow-sm">
-                                        <input type="text" name="personne_urgence_telephone"
-                                            placeholder="TÉLÉPHONE URGENCE"
-                                            class="w-full px-5 py-4 bg-white border-none rounded-2xl font-black text-orange-600 text-xs shadow-sm">
-                                        <select name="personne_urgence_lien"
-                                            class="w-full px-5 py-4 bg-white border-none rounded-2xl font-bold text-[10px] shadow-sm">
-                                            <option value="">LIEN DE PARENTÉ...</option>
-                                            <option value="conjoint">Conjoint(e)</option>
-                                            <option value="parent">Parent</option>
-                                            <option value="ami">Ami(e) / Proche</option>
-                                            <option value="collegue">Collègue</option>
-                                        </select>
-                                    </div>
-                                </div>
-
-                                <div class="bg-white p-8 rounded-[2.5rem] shadow-sm border border-gray-100 space-y-6">
-                                    <div x-data="{ files: [] }">
-                                        <label
-                                            class="block text-[10px] font-black text-gray-400 uppercase mb-3 tracking-widest">
-                                            Pièces Jointes (Scan)
-                                        </label>
-
-                                        <div class="relative">
-                                            <input type="file" name="documents[]" multiple
-                                                @change="files = Array.from($event.target.files)"
-                                                class="block w-full text-[10px] text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-[10px] file:font-black file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
-
-                                            <template x-if="files.length > 0">
-                                                <button type="button"
-                                                    @click="files = []; $el.previousElementSibling.value = ''"
-                                                    class="absolute right-0 top-0 text-[9px] font-black text-red-500 uppercase">
-                                                    Réinitialiser
-                                                </button>
-                                            </template>
-                                        </div>
-
-                                        <div class="mt-3 space-y-2">
-                                            <template x-for="(file, index) in files" :key="index">
-                                                <div
-                                                    class="flex items-center justify-between bg-blue-50/50 p-2 rounded-xl border border-blue-100">
-                                                    <div class="flex items-center">
-                                                        <i class="fas fa-file-pdf text-blue-500 mr-2"
-                                                            x-show="file.type.includes('pdf')"></i>
-                                                        <i class="fas fa-file-image text-emerald-500 mr-2"
-                                                            x-show="file.type.includes('image')"></i>
-                                                        <span
-                                                            class="text-[10px] font-bold text-blue-900 truncate max-w-[200px]"
-                                                            x-text="file.name"></span>
-                                                    </div>
-                                                    <span class="text-[9px] text-blue-400 font-black"
-                                                        x-text="(file.size / 1024).toFixed(1) + ' KB'"></span>
-                                                </div>
-                                            </template>
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <label
-                                            class="block text-[10px] font-black text-gray-400 uppercase mb-3 tracking-widest">Observations</label>
-                                        <textarea name="notes" rows="3"
-                                            class="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl text-[11px] font-medium italic text-gray-500"
-                                            placeholder="Notes particulières..."></textarea>
-                                    </div>
-                                </div>
-
-                                <button type="submit"
-                                    class="w-full py-6 bg-emerald-500 text-white rounded-[2.5rem] font-black text-sm uppercase tracking-[0.2em] shadow-xl shadow-emerald-200 hover:bg-emerald-600 hover:-translate-y-2 transition-all duration-300">
-                                    Finaliser l'Inscription
-                                </button>
-                            </div>
-                        </div>
-                    </form>
-                </div>
-            </div>
-    </div>
+        @include('locataires.partials.modal-creation')
     </div>
 @endsection
