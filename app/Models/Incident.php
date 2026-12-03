@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasSequentialReference;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Incident extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasSequentialReference, SoftDeletes;
 
     protected $fillable = [
         'numero',
@@ -154,10 +155,10 @@ class Incident extends Model
     public function getDelaiResolutionAttribute()
     {
         if ($this->date_resolution) {
-            return $this->date_signalement->diffInDays($this->date_resolution);
+            return (int) $this->date_signalement->diffInDays($this->date_resolution);
         }
         
-        return $this->date_signalement->diffInDays(now());
+        return (int) $this->date_signalement->diffInDays(now());
     }
 
     // Scopes
@@ -257,9 +258,7 @@ class Incident extends Model
 
     public function genererNumero()
     {
-        $lastIncident = static::orderBy('id', 'desc')->first();
-        $number = $lastIncident ? $lastIncident->id + 1 : 1;
-        return 'INC-' . date('Y') . '-' . str_pad($number, 4, '0', STR_PAD_LEFT);
+        return static::nextReference('numero', 'INC');
     }
 
     // Boot method

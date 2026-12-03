@@ -5,27 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\Locataire;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class LocataireController extends Controller
 {
     public function index(Request $request)
     {
-        $search = $request->input('search');
+        $search = trim((string) $request->input('search'));
 
-        // On part de la relation pour la sécurité (uniquement SES locataires)
-        $query = auth()->user()->locataires();
-
-        if ($search) {
-            $query->where(function ($q) use ($search) {
-                $q->where('nom', 'like', "%{$search}%")
-                    ->orWhere('prenoms', 'like', "%{$search}%")
-                    ->orWhere('telephone', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%");
-            });
-        }
-
-        // On charge les contrats pour éviter le problème N+1 (performance)
-        $locataires = $query->with('contrats.bien')
+        $locataires = $request->user()->locataires()
+            ->with('contrats.bien')
+            ->when($search !== '', fn ($q) => $q->recherche($search))
             ->latest()
             ->paginate(10)
             ->withQueryString();
@@ -33,186 +23,139 @@ class LocataireController extends Controller
         return view('locataires.index', compact('locataires'));
     }
 
-    public function create()
-    {
-        return view('locataires.create');
-    }
-
     public function store(Request $request)
     {
-        // 1. Validation stricte
-        $validated = $request->validate([
-            'civilite' => 'required|string|max:10',
-            'nom' => 'required|string|max:255',
-            'prenoms' => 'required|string|max:255',
-            'date_naissance' => 'nullable|date',
-            'lieu_naissance' => 'nullable|string|max:255',
-            'situation_matrimoniale' => 'nullable|string',
-            'telephone' => 'required|string',
-            'telephone_secondaire' => 'nullable|string',
-            'email' => 'nullable|email',
-            'type_piece' => 'required|string',
-            'numero_piece' => 'required|string|unique:locataires,numero_piece',
-            'date_delivrance_piece' => 'nullable|date',
-            'date_expiration_piece' => 'nullable|date',
-            'lieu_delivrance_piece' => 'nullable|string',
-            'profession' => 'nullable|string',
-            'employeur' => 'nullable|string',
-            'adresse_employeur' => 'nullable|string',
-            'telephone_employeur' => 'nullable|string',
-            'revenus_mensuels' => 'nullable|numeric',
-            'personne_urgence_nom' => 'nullable|string',
-            'personne_urgence_telephone' => 'nullable|string',
-            'personne_urgence_lien' => 'nullable|string',
-            'photo' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
-            'documents' => 'nullable|array',
-            'documents.*' => 'file|mimes:pdf,jpg,jpeg,png,doc,docx|max:5120',
-            'notes' => 'nullable|string',
-        ]);
+        $data = $this->nettoyer($request->validate($this->rules() + [
+            'documents' => 'nullable|array|max:10',
+        ]));
 
-        // 2. Nettoyage des chaînes vides (évite les erreurs SQL de troncature)
-        // Transforme les "" en null
-        $data = array_map(function ($value) {
-            return $value === "" ? null : $value;
-        }, $validated);
+        $data['photo'] = $request->hasFile('photo')
+            ? $request->file('photo')->store('locataires/photos', 'public')
+            : null;
 
-        // 3. Gestion de la photo
-        if ($request->hasFile('photo')) {
-            $data['photo'] = $request->file('photo')->store('locataires/photos', 'public');
-        }
-
-        // 4. Gestion des documents (JSON)
-        if ($request->hasFile('documents')) {
-            $docPaths = [];
-            foreach ($request->file('documents') as $doc) {
-                $docPaths[] = $doc->store('locataires/documents', 'public');
-            }
-            // On enregistre le tableau de chemins en JSON (assure-toi que la colonne est de type JSON ou text)
-            $data['documents'] = $docPaths;
-        }
-        // 5. Paramètres forcés
-        $data['gestionnaire_id'] = auth()->id();
-        $data['actif'] = $request->has('actif');
-
-
-
-        // Sécurité pour la civilité (on enlève le point si présent)
+        $data['documents'] = collect($request->file('documents', []))
+            ->map(fn ($doc) => $doc->store('locataires/documents', 'public'))
+            ->all();
+        $data['gestionnaire_id'] = $request->user()->id;
+        $data['actif'] = true;
         $data['civilite'] = str_replace('.', '', $data['civilite']);
 
-        // 6. Création
         $locataire = Locataire::create($data);
 
-        // 7. Redirection explicite vers le Dashboard
-        return redirect()->route('locataires.index')->with(
-            'success',
-            "Dossier ouvert avec succès pour {$locataire->civilite} {$locataire->nom}."
-        );
+        return redirect()->route('locataires.show', $locataire)
+            ->with('success', "Dossier {$locataire->reference} ouvert pour {$locataire->nom_complet}.");
     }
 
     public function show(Locataire $locataire)
     {
-        if ($locataire->gestionnaire_id !== auth()->id()) {
-            abort(403);
-        }
+        $this->authorize('view', $locataire);
+
+        $locataire->load([
+            'contrats' => fn ($q) => $q->with('bien')->latest('date_debut'),
+            'paiements' => fn ($q) => $q->latest('date_paiement')->limit(6),
+        ]);
+
         return view('locataires.show', compact('locataire'));
     }
 
     public function edit(Locataire $locataire)
     {
-        // Vérification de sécurité (si tu gères les accès par utilisateur)
-        if ($locataire->gestionnaire_id !== auth()->id()) {
-            abort(403);
-        }
+        $this->authorize('update', $locataire);
 
         return view('locataires.edit', compact('locataire'));
     }
 
     public function update(Request $request, Locataire $locataire)
     {
-        $validated = $request->validate([
-            'nom' => 'required|string|max:255',
-            'prenoms' => 'required|string|max:255',
-            'telephone' => 'required|string',
-            'email' => 'nullable|email',
-            'type_piece' => 'required|string',
-            'numero_piece' => 'required|string|unique:locataires,numero_piece,' . $locataire->id,
-            'date_delivrance_piece' => 'nullable|date',
-            'date_expiration_piece' => 'nullable|date',
-            'lieu_delivrance_piece' => 'nullable|string',
-            'profession' => 'nullable|string',
-            'employeur' => 'nullable|string',
-            'adresse_employeur' => 'nullable|string',
-            'telephone_employeur' => 'nullable|string',
-            'revenus_mensuels' => 'nullable|numeric',
-            'personne_urgence_nom' => 'nullable|string',
-            'personne_urgence_telephone' => 'nullable|string',
-            'personne_urgence_lien' => 'nullable|string',
-            'notes' => 'nullable|string',
-            'photo' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
-            'documents.*' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
-            'situation_matrimoniale' => 'nullable|string',
-        ]);
+        $this->authorize('update', $locataire);
 
-        // On récupère toutes les données validées
-        $data = $validated;
+        $data = $this->nettoyer($request->validate($this->rules($locataire) + [
+            'remove_documents' => 'nullable|array',
+            'remove_documents.*' => 'string',
+        ]));
 
-        // 1. Récupérer les documents actuels
-        $currentDocs = is_array($locataire->documents) ? $locataire->documents : (json_decode($locataire->documents, true) ?? []);
+        $documents = $locataire->documents ?? [];
 
-        // 2. Supprimer les fichiers cochés pour suppression
-        if ($request->has('remove_documents')) {
-            foreach ($request->remove_documents as $pathToRemove) {
-                // Supprimer physiquement le fichier
-                Storage::disk('public')->delete($pathToRemove);
-                // Retirer du tableau
-                $currentDocs = array_filter($currentDocs, fn($path) => $path !== $pathToRemove);
-            }
+        // On ne supprime que des fichiers rattachés à ce dossier.
+        $aSupprimer = array_intersect($request->input('remove_documents', []), $documents);
+        Storage::disk('public')->delete(array_values($aSupprimer));
+        $documents = array_values(array_diff($documents, $aSupprimer));
+
+        foreach ($request->file('documents', []) as $file) {
+            $documents[] = $file->store('locataires/documents', 'public');
         }
 
-        // 3. Ajouter les nouveaux fichiers
-        if ($request->hasFile('documents')) {
-            foreach ($request->file('documents') as $file) {
-                $currentDocs[] = $file->store('locataires/documents', 'public');
-            }
-        }
-
-        // 4. Mettre à jour la donnée finale
-        $data['documents'] = array_values($currentDocs); // array_values pour réindexer proprement
-
-        // Gestion de la photo
         if ($request->hasFile('photo')) {
-            // 1. Supprimer l'ancienne photo physiquement
-            if ($locataire->photo && Storage::disk('public')->exists($locataire->photo)) {
+            if ($locataire->photo) {
                 Storage::disk('public')->delete($locataire->photo);
             }
-
-            // 2. Stocker la nouvelle photo et mettre à jour le chemin dans $data
             $data['photo'] = $request->file('photo')->store('locataires/photos', 'public');
         }
 
-        // Gestion des documents (similaire à la méthode store)
-        if ($request->hasFile('documents')) {
-            $docPaths = [];
-            foreach ($request->file('documents') as $doc) {
-                $docPaths[] = $doc->store('locataires/documents', 'public');
-            }
-            $data['copie_piece'] = $docPaths;
-            $data['documents'] = $docPaths;
+        unset($data['remove_documents']);
+        if (! $request->hasFile('photo')) {
+            unset($data['photo']);
+        }
+        $data['documents'] = $documents;
+        if (isset($data['civilite'])) {
+            $data['civilite'] = str_replace('.', '', $data['civilite']);
         }
 
-        // IMPORTANT : On utilise $data ici, pas $validated
         $locataire->update($data);
 
-        if ($request->has('remove_documents')) {
-            foreach ($request->remove_documents as $path) {
-                // Supprime le fichier du disque 'public'
-                if (Storage::disk('public')->exists($path)) {
-                    Storage::disk('public')->delete($path);
-                }
-            }
+        return redirect()->route('locataires.show', $locataire)
+            ->with('success', 'Le dossier locataire a été mis à jour.');
+    }
+
+    public function destroy(Locataire $locataire)
+    {
+        $this->authorize('delete', $locataire);
+
+        if ($locataire->aContratActif()) {
+            return back()->with('error', 'Ce locataire a un bail en cours : résiliez-le avant d\'archiver le dossier.');
         }
 
-        return redirect()->route('locataires.show', $locataire->id)
-            ->with('success', 'Fiche locataire mise à jour !');
+        $locataire->update(['actif' => false]);
+        $locataire->delete();
+
+        return redirect()->route('locataires.index')
+            ->with('success', "Le dossier {$locataire->reference} a été archivé.");
+    }
+
+    private function rules(?Locataire $locataire = null): array
+    {
+        return [
+            'civilite' => ($locataire ? 'sometimes' : 'required') . '|in:M,Mme,Mlle,M.,Mme.,Mlle.',
+            'nom' => 'required|string|max:255',
+            'prenoms' => 'required|string|max:255',
+            'date_naissance' => 'nullable|date|before:today',
+            'lieu_naissance' => 'nullable|string|max:255',
+            'situation_matrimoniale' => 'nullable|in:celibataire,marie,divorce,veuf',
+            'telephone' => 'required|string|max:30',
+            'telephone_secondaire' => 'nullable|string|max:30',
+            'email' => 'nullable|email|max:255',
+            'type_piece' => 'required|in:cni,passeport,attestation_identite',
+            'numero_piece' => ['required', 'string', 'max:100', Rule::unique('locataires', 'numero_piece')->ignore($locataire)],
+            'date_delivrance_piece' => 'nullable|date',
+            'date_expiration_piece' => 'nullable|date|after_or_equal:date_delivrance_piece',
+            'lieu_delivrance_piece' => 'nullable|string|max:255',
+            'profession' => 'nullable|string|max:255',
+            'employeur' => 'nullable|string|max:255',
+            'adresse_employeur' => 'nullable|string|max:255',
+            'telephone_employeur' => 'nullable|string|max:30',
+            'revenus_mensuels' => 'nullable|numeric|min:0',
+            'personne_urgence_nom' => 'nullable|string|max:255',
+            'personne_urgence_telephone' => 'nullable|string|max:30',
+            'personne_urgence_lien' => 'nullable|string|max:100',
+            'photo' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'documents.*' => 'file|mimes:pdf,jpg,jpeg,png,doc,docx|max:5120',
+            'notes' => 'nullable|string|max:5000',
+        ];
+    }
+
+    /** Transforme les chaînes vides en null (évite les erreurs de type en base). */
+    private function nettoyer(array $data): array
+    {
+        return array_map(fn ($value) => $value === '' ? null : $value, $data);
     }
 }

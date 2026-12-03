@@ -12,6 +12,10 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         //
+        $middleware->web(append: [
+            \App\Http\Middleware\EnsureCompteActif::class,
+        ]);
+
         $middleware->alias([
         'admin' => \App\Http\Middleware\AdminMiddleware::class,
         'update.last.login' => \App\Http\Middleware\UpdateLastLogin::class,

@@ -29,31 +29,33 @@ class RegisteredUserController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
-        $request->validate([
+        $request->merge(['email' => mb_strtolower(trim((string) $request->email))]);
 
+        $request->validate([
             'nom' => ['required', 'string', 'max:255'],
             'prenoms' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:' . User::class],
-            'telephone' => ['required', 'string', 'max:20'],
-            'password' => ['required', 'confirmed', Rules\Password::defaults()],
+            'email' => ['required', 'string', 'email', 'max:191', 'unique:' . User::class],
+            'telephone' => ['required', 'string', 'max:20', 'regex:/^\+?[0-9 ]{8,20}$/'],
+            'password' => ['required', 'confirmed', Rules\Password::min(8)->letters()->numbers()],
+        ], [
+            'telephone.regex' => 'Saisissez un numéro valide, par exemple 07 08 09 10 11.',
         ]);
 
         $user = User::create([
-            'nom' => $request->nom,
-            'prenoms' => $request->prenoms,
+            'nom' => mb_strtoupper(trim($request->nom)),
+            'prenoms' => trim($request->prenoms),
             'email' => $request->email,
-            'telephone' => $request->telephone,
-            'password' => Hash::make($request->password),
-            'role' => 'gestionnaire', // Valeur par défaut pour le rôle
+            'telephone' => trim($request->telephone),
+            'password' => $request->password,
+            'role' => 'gestionnaire',
             'actif' => true,
         ]);
 
         event(new Registered($user));
-        
-        #Auth::login($user);
 
-        #return redirect(route('dashboard', absolute: false));
+        Auth::login($user);
 
-        return redirect()->route('login')->with('success', 'Bienvenue, ' . $user->role . ' ' . $user->nom . ' ' . $user->prenoms . '. Votre compte a été créé avec succès !');
+        return redirect()->route('dashboard')
+            ->with('success', "Bienvenue {$user->prenoms}, votre espace de gestion est prêt.");
     }
 }
