@@ -22,3 +22,6 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Fichiers générés par l'extension Laravel de l'éditeur
+/storage/framework/lsp-*.php
