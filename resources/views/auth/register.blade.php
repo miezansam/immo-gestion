@@ -1,102 +1,64 @@
-@section('title', 'INSCRIPTION')
-<x-guest-layout>
-
-    <div class="mb-10 text-center">
-        <h2 class="text-2xl font-black text-gray-900 tracking-tight uppercase">Créer un compte</h2>
-        <p class="text-gray-400 text-[10px] font-black uppercase tracking-[0.2em] mt-2">Rejoignez la plateforme de
-            gestion</p>
+<x-guest-layout title="Créer un compte" width="max-w-[460px]">
+    <div class="mb-8">
+        <h1 class="font-display text-[34px] leading-tight text-ink">Ouvrez votre espace.</h1>
+        <p class="mt-2 text-[15px] text-gray-500">Quelques informations suffisent. Vous pourrez ajouter votre premier bien juste après.</p>
     </div>
 
-    <form method="POST" action="{{ route('register') }}" class="space-y-5">
+    <form method="POST" action="{{ route('register') }}" class="space-y-5" novalidate>
         @csrf
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div class="grid gap-5 sm:grid-cols-2">
             <div>
-                <label for="nom"
-                    class="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 ml-1">Nom</label>
-                <input id="nom" type="text" name="nom" :value="old('nom')"
-                    class="block w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500 transition-all text-sm font-bold text-gray-700 shadow-sm"
-                    required autofocus />
-                <x-input-error :messages="$errors->get('nom')" class="mt-2 text-xs" />
+                <x-input-label for="nom" value="Nom" />
+                <x-text-input id="nom" name="nom" type="text" :value="old('nom')" required autofocus autocomplete="family-name" @class(['border-red-400' => $errors->has('nom')]) />
+                <x-input-error :messages="$errors->get('nom')" />
             </div>
             <div>
-                <label for="prenoms"
-                    class="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 ml-1">Prénoms</label>
-                <input id="prenoms" type="text" name="prenoms" :value="old('prenoms')"
-                    class="block w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500 transition-all text-sm font-bold text-gray-700 shadow-sm"
-                    required />
-                <x-input-error :messages="$errors->get('prenoms')" class="mt-2 text-xs" />
+                <x-input-label for="prenoms" value="Prénoms" />
+                <x-text-input id="prenoms" name="prenoms" type="text" :value="old('prenoms')" required autocomplete="given-name" @class(['border-red-400' => $errors->has('prenoms')]) />
+                <x-input-error :messages="$errors->get('prenoms')" />
             </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-
-            <div>
-                <label for="telephone"
-                    class="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 ml-1">Téléphone</label>
-                <input id="telephone" type="tel" name="telephone" :value="old('telephone')"
-                    class="block w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500 transition-all text-sm font-bold text-gray-700 shadow-sm"
-                    required />
-                <x-input-error :messages="$errors->get('telephone')" class="mt-2 text-xs" />
-            </div>
-            <div>
-                <label for="email"
-                    class="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 ml-1">Adresse
-                    Email</label>
-                <input id="email" type="email" name="email" :value="old('email')"
-                    class="block w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500 transition-all text-sm font-bold text-gray-700 shadow-sm"
-                    required />
-                <x-input-error :messages="$errors->get('email')" class="mt-2 text-xs" />
-            </div>
-
+        <div>
+            <x-input-label for="email" value="Adresse e-mail" />
+            <x-text-input id="email" name="email" type="email" :value="old('email')" required autocomplete="email" placeholder="vous@exemple.ci" @class(['border-red-400' => $errors->has('email')]) />
+            <x-input-error :messages="$errors->get('email')" />
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div>
-                <label for="password"
-                    class="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 ml-1">Mot de
-                    passe</label>
-                <input id="password" type="password" name="password"
-                    class="block w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500 transition-all text-sm font-bold text-gray-700 shadow-sm"
-                    required autocomplete="new-password" />
+        <div>
+            <x-input-label for="telephone" value="Téléphone" />
+            <div class="relative">
+                <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center border-r border-gray-200 pl-3.5 pr-3 text-sm text-gray-500">+225</span>
+                <x-text-input id="telephone" name="telephone" type="tel" inputmode="tel" :value="old('telephone')" required autocomplete="tel-national" placeholder="07 08 09 10 11" :class="'pl-[4.6rem]' . ($errors->has('telephone') ? ' border-red-400' : '')" />
             </div>
-            <div>
-                <label for="password_confirmation"
-                    class="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 ml-1">Confirmer le
-                    mot de passe</label>
-                <input id="password_confirmation" type="password" name="password_confirmation"
-                    class="block w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500 transition-all text-sm font-bold text-gray-700 shadow-sm"
-                    required />
-            </div>
-            <x-input-error :messages="$errors->get('password')" class="col-span-2 mt-1 text-xs" />
-            <x-input-error :messages="$errors->get('password_confirmation')" class="col-span-2 mt-1 text-xs" />
+            <x-input-error :messages="$errors->get('telephone')" />
         </div>
 
-        <div class="pt-6 space-y-4">
-
-            <button type="submit"
-                class="w-full bg-gray-900 hover:bg-black text-white py-4 rounded-2xl font-black text-xs uppercase tracking-[0.2em] shadow-xl transition-all active:scale-95">
-                Créer mon compte
-            </button>
-
-            <div class="text-center">
-
-                <div class="text-center">
-                    <a class="text-[10px] font-black uppercase tracking-widest text-gray-400 hover:text-indigo-600 transition-colors"
-                        href="{{ route('login') }}">
-                        Déjà inscrit ? Se connecter
-                    </a>
-                </div>
-            
-
-                <a class="text-[10px] font-black uppercase tracking-widest text-gray-400 hover:text-indigo-600 transition-colors"
-                    href="{{ route('home') }}">
-                    retour à l'accueil
-                </a>
-            </div>
-
+        <div>
+            <x-input-label for="password" value="Mot de passe" />
+            <x-form.password autocomplete="new-password" :meter="true" required />
+            <x-input-error :messages="$errors->get('password')" />
         </div>
+
+        <div>
+            <x-input-label for="password_confirmation" value="Confirmer le mot de passe" />
+            <x-form.password name="password_confirmation" autocomplete="new-password" required />
+            <x-input-error :messages="$errors->get('password_confirmation')" />
+        </div>
+
+        <button type="submit" class="btn-primary w-full py-3">
+            Créer mon espace
+            <i class="fa-solid fa-arrow-right text-xs"></i>
+        </button>
+
+        <p class="text-xs leading-relaxed text-gray-500">
+            Vos données restent privées : chaque gestionnaire n'accède qu'à son propre portefeuille.
+        </p>
     </form>
 
-
+    <p class="mt-8 text-sm text-gray-500">
+        Vous avez déjà un compte ?
+        <a href="{{ route('login') }}" class="link-underline font-medium text-gray-900">Se connecter</a>
+    </p>
 </x-guest-layout>
