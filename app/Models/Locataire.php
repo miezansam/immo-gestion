@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasSequentialReference;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Locataire extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasSequentialReference, SoftDeletes;
 
     protected $fillable = [
         'reference',
@@ -145,9 +146,7 @@ class Locataire extends Model
 
     public function genererReference()
     {
-        $lastLocataire = static::orderBy('id', 'desc')->first();
-        $number = $lastLocataire ? $lastLocataire->id + 1 : 1;
-        return 'LOC-' . date('Y') . '-' . str_pad($number, 4, '0', STR_PAD_LEFT);
+        return static::nextReference('reference', 'LOC');
     }
 
     // Boot method

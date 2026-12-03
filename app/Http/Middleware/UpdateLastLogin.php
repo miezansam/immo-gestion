@@ -9,17 +9,17 @@ use Symfony\Component\HttpFoundation\Response;
 class UpdateLastLogin
 {
     /**
-     * Handle an incoming request.
-     *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
+     * Met à jour la dernière activité au plus une fois toutes les 5 minutes,
+     * pour éviter une écriture en base à chaque requête.
      */
     public function handle(Request $request, Closure $next): Response
     {
         $response = $next($request);
 
-        // Mettre à jour la dernière connexion si l'utilisateur est authentifié
-        if (auth()->check()) {
-            auth()->user()->update(['last_login' => now()]);
+        $user = $request->user();
+
+        if ($user && (! $user->last_login || $user->last_login->lt(now()->subMinutes(5)))) {
+            $user->forceFill(['last_login' => now()])->saveQuietly();
         }
 
         return $response;

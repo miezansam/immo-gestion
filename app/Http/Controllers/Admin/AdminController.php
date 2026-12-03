@@ -3,169 +3,243 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\User;
 use App\Models\Bien;
 use App\Models\Contrat;
-use App\Models\Paiement;
+use App\Models\Incident;
 use App\Models\Locataire;
+use App\Models\Paiement;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class AdminController extends Controller
 {
-    // ─── Dashboard Admin ────────────────────────────
+    // ─── Vue d'ensemble de la plateforme ───────────────────────────
     public function index()
     {
+        $debutMois = now()->startOfMonth();
+        $totalBiens = Bien::count();
+
         $stats = [
-            'total_utilisateurs'    => User::whereIn('role', ['admin', 'gestionnaire'])->count(),
-            'utilisateurs_actifs'   => User::whereIn('role', ['admin', 'gestionnaire'])
-                ->where('actif', true)->count(),
-            'utilisateurs_inactifs' => User::whereIn('role', ['admin', 'gestionnaire'])
-                ->where('actif', false)->count(),
-            'total_biens'           => Bien::count(),
-            'total_contrats'        => Contrat::count(),
-            'total_locataires'      => Locataire::count(),
-            'total_paiements'       => Paiement::where('statut', 'paye')->sum('montant_paye'),
-            'contrats_actifs'       => Contrat::where('statut', 'actif')->count(),
+            'comptes' => User::count(),
+            'comptes_actifs' => User::where('actif', true)->count(),
+            'admins' => User::where('role', 'admin')->count(),
+            'nouveaux_mois' => User::where('created_at', '>=', $debutMois)->count(),
+            'biens' => $totalBiens,
+            'taux_occupation' => $totalBiens ? (int) round(Bien::where('statut', 'occupe')->count() / $totalBiens * 100) : 0,
+            'locataires' => Locataire::where('actif', true)->count(),
+            'baux_actifs' => Contrat::where('statut', 'actif')->count(),
+            'loyers_mois' => (float) Paiement::where('type', 'loyer')->where('statut', '!=', 'annule')
+                ->where('date_paiement', '>=', $debutMois)->sum('montant_paye'),
+            'loyers_total' => (float) Paiement::where('type', 'loyer')->where('statut', '!=', 'annule')->sum('montant_paye'),
+            'incidents_ouverts' => Incident::whereNotIn('statut', ['resolu', 'annule'])->count(),
         ];
 
-        // Les 5 derniers comptes créés (admins + gestionnaires, sans l'admin principal id=1)
-        $derniersUtilisateurs = User::whereIn('role', ['admin', 'gestionnaire'])
-            ->where('id', '!=', 1)
-            ->latest()
+        // Inscriptions des 6 derniers mois.
+        $inscriptions = collect(range(5, 0))->map(function (int $decalage) {
+            $mois = now()->startOfMonth()->subMonthsNoOverflow($decalage);
+
+            return [
+                'label' => ucfirst($mois->locale('fr')->translatedFormat('M')),
+                'courant' => $decalage === 0,
+                'total' => User::whereBetween('created_at', [$mois, $mois->copy()->endOfMonth()])->count(),
+            ];
+        });
+
+        $derniersComptes = User::latest()->take(6)->get();
+
+        // Comptes actifs sans connexion depuis 30 jours : à relancer ou à désactiver.
+        $comptesDormants = User::where('actif', true)
+            ->where(fn ($q) => $q->whereNull('last_login')->orWhere('last_login', '<', now()->subDays(30)))
+            ->where('created_at', '<', now()->subDays(7))
+            ->orderBy('last_login')
             ->take(5)
             ->get();
 
-        return view('admin.dashboard', compact('stats', 'derniersUtilisateurs'));
+        return view('admin.dashboard', compact('stats', 'inscriptions', 'derniersComptes', 'comptesDormants'));
     }
 
-    // ─── Liste des utilisateurs ─────────────────────
+    // ─── Comptes ───────────────────────────────────────────────────
     public function utilisateurs(Request $request)
     {
-        $search = $request->input('search');
+        $search = trim((string) $request->input('search'));
+        $role = $request->input('role');
+        $statut = $request->input('statut');
 
-        $query = User::where('id', '!=', 1) // Exclure l'admin principal
-            ->with(['deactivatedBy'])
-            ->withCount(['biens', 'contrats', 'locataires', 'paiements']);
-
-        // Si l'utilisateur connecté n'est pas l'admin principal, exclure son propre compte
-        if (auth()->id() !== 1) {
-            $query->where('id', '!=', auth()->id());
-        }
-
-        $utilisateurs = $query->latest()
-            ->paginate(10)
+        $utilisateurs = User::query()
+            ->with('deactivatedBy')
+            ->withCount(['biens', 'locataires', 'contrats as baux_actifs_count' => fn ($q) => $q->where('statut', 'actif')])
+            ->when($search !== '', function ($q) use ($search) {
+                $like = "%{$search}%";
+                $q->where(fn ($w) => $w->where('nom', 'like', $like)
+                    ->orWhere('prenoms', 'like', $like)
+                    ->orWhere('email', 'like', $like)
+                    ->orWhere('telephone', 'like', $like));
+            })
+            ->when(in_array($role, ['admin', 'gestionnaire'], true), fn ($q) => $q->where('role', $role))
+            ->when($statut === 'actif', fn ($q) => $q->where('actif', true))
+            ->when($statut === 'inactif', fn ($q) => $q->where('actif', false))
+            ->orderByDesc('actif')
+            ->latest()
+            ->paginate(12)
             ->withQueryString();
 
-        return view('admin.utilisateurs', compact('utilisateurs'));
+        $compteurs = [
+            'tous' => User::count(),
+            'admin' => User::where('role', 'admin')->count(),
+            'gestionnaire' => User::where('role', 'gestionnaire')->count(),
+            'inactif' => User::where('actif', false)->count(),
+        ];
+
+        return view('admin.utilisateurs', compact('utilisateurs', 'compteurs'));
     }
 
-    // ─── Détail d'un utilisateur ────────────────────
+    public function storeUtilisateur(Request $request): RedirectResponse
+    {
+        $request->merge(['email' => mb_strtolower(trim((string) $request->email))]);
+
+        $data = $request->validate([
+            'nom' => 'required|string|max:255',
+            'prenoms' => 'required|string|max:255',
+            'email' => ['required', 'email', 'max:191', Rule::unique('users', 'email')],
+            'telephone' => ['nullable', 'string', 'max:20', 'regex:/^\+?[0-9 ]{8,20}$/'],
+            'role' => 'required|in:gestionnaire,admin',
+        ], [
+            'telephone.regex' => 'Saisissez un numéro valide, par exemple 07 08 09 10 11.',
+        ]);
+
+        // Mot de passe provisoire lisible, communiqué une seule fois à l'administrateur.
+        $motDePasse = Str::password(12, symbols: false);
+
+        $user = User::create(array_merge($data, [
+            'nom' => mb_strtoupper(trim($data['nom'])),
+            'prenoms' => trim($data['prenoms']),
+            'password' => $motDePasse,
+            'actif' => true,
+        ]));
+        // Compte créé par un administrateur : l'adresse est considérée comme vérifiée.
+        $user->forceFill(['email_verified_at' => now()])->save();
+
+        return redirect()->route('admin.utilisateurs.show', $user)
+            ->with('success', "Compte créé pour {$user->prenoms} {$user->nom}.")
+            ->with('identifiants', ['email' => $user->email, 'mot_de_passe' => $motDePasse]);
+    }
+
     public function showUtilisateur(User $user)
     {
-        $user->load(['biens', 'contrats', 'locataires']);
         $stats = [
-            'total_biens'      => $user->biens()->count(),
-            'biens_occupes'    => $user->biens()->where('statut', 'occupe')->count(),
-            'total_contrats'   => $user->contrats()->count(),
-            'contrats_actifs'  => $user->contrats()->where('statut', 'actif')->count(),
-            'total_locataires' => $user->locataires()->count(),
-            'revenus_total'    => $user->paiements()->where('statut', 'paye')->sum('montant_paye'),
-
+            'biens' => $user->biens()->count(),
+            'biens_occupes' => $user->biens()->where('statut', 'occupe')->count(),
+            'locataires' => $user->locataires()->count(),
+            'baux' => $user->contrats()->count(),
+            'baux_actifs' => $user->contrats()->where('statut', 'actif')->count(),
+            'loyers' => (float) $user->paiements()->where('type', 'loyer')->where('statut', '!=', 'annule')->sum('montant_paye'),
+            'loyers_mois' => (float) $user->paiements()->where('type', 'loyer')->where('statut', '!=', 'annule')
+                ->where('date_paiement', '>=', now()->startOfMonth())->sum('montant_paye'),
+            'incidents_ouverts' => $user->incidents()->whereNotIn('statut', ['resolu', 'annule'])->count(),
         ];
-        return view('admin.utilisateur-show', compact('user', 'stats'));
+
+        $user->load('deactivatedBy');
+        $biens = $user->biens()->with('contratActif.locataire')->latest()->take(6)->get();
+        $derniersPaiements = $user->paiements()->with(['locataire', 'bien'])->latest('date_paiement')->latest('id')->take(6)->get();
+
+        return view('admin.utilisateur-show', compact('user', 'stats', 'biens', 'derniersPaiements'));
     }
 
-    // ─── Activer / Désactiver ────────────────────────
-    public function toggleActif(User $user)
+    public function toggleActif(Request $request, User $user): RedirectResponse
     {
-        // Sécurité : empêcher de modifier le premier admin
-        if ($user->id === 1) {
-            return back()->with('error', 'Impossible de modifier le compte admin principal.');
+        if ($erreur = $this->interdit($request, $user, 'désactiver')) {
+            return back()->with('error', $erreur);
         }
 
         if ($user->actif) {
-            // Désactivation
-            $user->update([
-                'actif' => false,
-                'deactivated_at' => now(),
-                'deactivated_by' => auth()->id(),
-            ]);
-            $status = 'désactivé';
-        } else {
-            // Réactivation
-            $user->update([
-                'actif' => true,
-                'deactivated_at' => null,
-                'deactivated_by' => null,
-            ]);
-            $status = 'activé';
+            $user->update(['actif' => false, 'deactivated_at' => now(), 'deactivated_by' => $request->user()->id]);
+
+            return back()->with('success', "Le compte de {$user->prenoms} {$user->nom} est désactivé. Il ne peut plus se connecter.");
         }
 
-        return back()->with(
-            'success',
-            "Le compte de {$user->nom} {$user->prenoms} a été {$status}."
-        );
+        $user->update(['actif' => true, 'deactivated_at' => null, 'deactivated_by' => null]);
+
+        return back()->with('success', "Le compte de {$user->prenoms} {$user->nom} est réactivé.");
     }
 
-    // ─── Changer le rôle ─────────────────────────────
-    public function changeRole(User $user)
+    public function changeRole(Request $request, User $user): RedirectResponse
     {
-        // Sécurité : empêcher de modifier le premier admin
-        if ($user->id === 1) {
-            return back()->with('error', 'Impossible de modifier le rôle de l\'admin principal.');
+        if ($erreur = $this->interdit($request, $user, 'rétrograder')) {
+            return back()->with('error', $erreur);
         }
 
-        // Sécurité : s'assurer qu'il reste au moins un admin actif
-        if ($user->role === 'admin') {
-            $adminsActifs = User::where('role', 'admin')->where('actif', true)->count();
-            if ($adminsActifs <= 1) {
-                return back()->with('error', 'Impossible de rétrograder le dernier admin actif.');
-            }
-        }
+        $user->update(['role' => $user->isAdmin() ? 'gestionnaire' : 'admin']);
 
-        // Changer le rôle
-        $nouveauRole = $user->role === 'gestionnaire' ? 'admin' : 'gestionnaire';
-        $user->update(['role' => $nouveauRole]);
-
-        $action = $nouveauRole === 'admin' ? 'promu admin' : 'rétrogradé gestionnaire';
-        return back()->with(
-            'success',
-            "Le compte de {$user->nom} {$user->prenoms} a été {$action}."
-        );
+        return back()->with('success', $user->isAdmin()
+            ? "{$user->prenoms} {$user->nom} est maintenant administrateur."
+            : "{$user->prenoms} {$user->nom} est repassé gestionnaire.");
     }
 
-    // ─── Supprimer un gestionnaire ───────────────────
-    public function destroyUtilisateur(User $user)
+    public function envoyerReinitialisation(Request $request, User $user): RedirectResponse
     {
-        // Sécurité : empêcher de supprimer le premier admin
-        if ($user->id === 1) {
-            return back()->with('error', 'Impossible de supprimer l\'admin principal.');
+        if ($user->is($request->user())) {
+            return back()->with('error', 'Modifiez votre propre mot de passe depuis vos paramètres.');
         }
 
-        // Sécurité : ne pas supprimer le dernier admin actif
-        if ($user->role === 'admin') {
-            $adminsActifs = User::where('role', 'admin')->where('actif', true)->count();
-            if ($adminsActifs <= 1) {
-                return back()->with('error', 'Impossible de supprimer le dernier admin actif.');
-            }
+        $statut = Password::sendResetLink(['email' => $user->email]);
+
+        return $statut === Password::RESET_LINK_SENT
+            ? back()->with('success', "Un lien de réinitialisation a été envoyé à {$user->email}.")
+            : back()->with('error', __($statut));
+    }
+
+    public function destroyUtilisateur(Request $request, User $user): RedirectResponse
+    {
+        if ($erreur = $this->interdit($request, $user, 'supprimer')) {
+            return back()->with('error', $erreur);
         }
 
+        if ($user->contrats()->where('statut', 'actif')->exists()) {
+            return back()->with('error', "Ce compte gère des baux en cours : désactivez-le plutôt que de le supprimer.");
+        }
+
+        $user->update(['actif' => false]);
         $user->delete();
 
-        return redirect()->route('admin.utilisateurs')->with('success', "Le compte de {$user->nom} {$user->prenoms} a été supprimé.");
+        return redirect()->route('admin.utilisateurs')
+            ->with('success', "Le compte de {$user->prenoms} {$user->nom} a été supprimé. Ses données restent archivées.");
     }
 
-    // ─── Stats globales ──────────────────────────────
+    // ─── Activité par gestionnaire ─────────────────────────────────
     public function stats()
     {
         $statsParGestionnaire = User::where('role', 'gestionnaire')
             ->withCount(['biens', 'contrats', 'locataires'])
+            ->withCount(['contrats as contrats_actifs_count' => fn ($q) => $q->where('statut', 'actif')])
             ->withSum(['paiements' => function ($q) {
-                $q->where('statut', 'paye');
+                // Recettes locatives uniquement (hors caution et paiements annulés).
+                $q->where('type', 'loyer')->where('statut', '!=', 'annule');
             }], 'montant_paye')
             ->orderByDesc('paiements_sum_montant_paye')
             ->get();
 
         return view('admin.stats', compact('statsParGestionnaire'));
+    }
+
+    /**
+     * Garde-fous communs : on n'agit pas sur son propre compte, et la plateforme
+     * conserve toujours au moins un administrateur actif.
+     */
+    private function interdit(Request $request, User $user, string $action): ?string
+    {
+        if ($user->is($request->user())) {
+            return 'Vous ne pouvez pas modifier votre propre compte depuis l\'administration.';
+        }
+
+        // Désactiver, rétrograder ou supprimer un admin actif réduit le nombre d'admins actifs.
+        if ($user->isAdmin() && $user->actif && User::where('role', 'admin')->where('actif', true)->count() <= 1) {
+            return "Impossible de {$action} le dernier administrateur actif.";
+        }
+
+        return null;
     }
 }

@@ -2,78 +2,57 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Paiement;
 use App\Models\Contrat;
-use Illuminate\Http\Request;
+use App\Models\Paiement;
+use App\Support\Referentiel;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class PaiementController extends Controller
 {
-    // ─── Index ──────────────────────────────────────────────
     public function index(Request $request)
     {
-        $search = $request->input('search');
+        $user = $request->user();
+        $search = trim((string) $request->input('search'));
 
-        // On récupère TOUS les paiements (pour grouper les multi-mois)
-        $tousLesPaiements = \App\Models\Paiement::with(['locataire', 'bien', 'contrat'])
-            ->when($search, function ($query) use ($search) {
-                $formattedSearch = "%{$search}%";
-                $query->where('numero', 'like', $formattedSearch)
-                    ->orWhere('mois_annee', 'like', $formattedSearch)
-                    ->orWhereHas('locataire', function ($q) use ($formattedSearch) {
-                        $q->where('nom', 'like', $formattedSearch)
-                            ->orWhere('prenoms', 'like', $formattedSearch)
-                            ->orWhereRaw("LOWER(CONCAT(nom, ' ', prenoms)) LIKE ?", [strtolower($formattedSearch)]);
-                    })
-                    ->orWhereHas('bien', function ($q) use ($formattedSearch) {
-                        $q->where('titre', 'like', $formattedSearch)
-                            ->orWhere('commune', 'like', $formattedSearch)
-                            ->orWhere('quartier', 'like', $formattedSearch);
-                    });
+        $paiements = $user->paiements()
+            ->with(['locataire', 'bien', 'contrat'])
+            ->when($request->filled('statut') && $request->statut !== 'tous', fn ($q) => $q->where('statut', $request->statut))
+            ->when($search !== '', function ($query) use ($search) {
+                $like = "%{$search}%";
+                $query->where(function ($q) use ($like) {
+                    $q->where('numero', 'like', $like)
+                        ->orWhere('mois_annee', 'like', $like)
+                        ->orWhereHas('locataire', fn ($l) => $l->where('nom', 'like', $like)->orWhere('prenoms', 'like', $like))
+                        ->orWhereHas('bien', fn ($b) => $b->where('titre', 'like', $like)
+                            ->orWhere('commune', 'like', $like)
+                            ->orWhere('quartier', 'like', $like));
+                });
             })
-            ->latest()
-            ->get();
+            ->latest('date_paiement')
+            ->latest('id')
+            ->paginate(12)
+            ->withQueryString();
 
-        // Grouper : les multi-mois d'un même groupe = même mois_concernes[]
-        // On prend le premier de chaque groupe comme représentant
-        $paiementsAffiches = $tousLesPaiements->groupBy(function ($p) {
-            if ($p->type_selection === 'multiple' && !empty($p->mois_concernes)) {
-                // Groupe par contrat + liste de mois (identique pour tous les mois du groupe)
-                return $p->contrat_id . '_' . implode(',', $p->mois_concernes);
-            }
-            return 'single_' . $p->id; // Paiement simple = sa propre ligne
-        })->map(function ($groupe) {
-            $premier = $groupe->first();
-            if ($premier->type_selection === 'multiple') {
-                // Montant total = somme de tous les mois du groupe
-                $premier->montant_total_groupe = $groupe->sum('montant_paye');
-                $premier->tous_les_mois = $groupe->pluck('mois_annee')->toArray();
-            }
-            return $premier;
-        })->values();
+        $contratsActifs = $user->contrats()->actifs()->with(['locataire', 'bien'])->get();
 
-        // Pagination manuelle
-        $page = $request->get('page', 1);
-        $perPage = 10;
-        $paiements = new \Illuminate\Pagination\LengthAwarePaginator(
-            $paiementsAffiches->forPage($page, $perPage),
-            $paiementsAffiches->count(),
-            $perPage,
-            $page,
-            ['path' => $request->url(), 'query' => $request->query()]
-        );
+        $paiementsExistants = Paiement::whereIn('contrat_id', $contratsActifs->pluck('id'))
+            ->where('type', 'loyer')
+            ->where('statut', '!=', 'annule')
+            ->get(['contrat_id', 'periode_debut', 'mois_annee', 'statut', 'reste_a_payer']);
 
-        $contratsActifs = Contrat::with(['locataire', 'bien'])
-            ->where('statut', 'actif')->get();
-
-        $paiementsExistants = \App\Models\Paiement::whereIn('contrat_id', $contratsActifs->pluck('id'))
-            ->whereNotIn('statut', ['annule'])
-            ->get(['contrat_id', 'mois_annee', 'statut', 'reste_a_payer']);
-
-        $totalEncaisse     = \App\Models\Paiement::where('statut', 'paye')->sum('montant_paye');
-        $totalReliquat     = \App\Models\Paiement::sum('reste_a_payer');
-        $totalTransactions = \App\Models\Paiement::count();
-        $contrat = \App\Models\Paiement::with(['locataire', 'bien', 'contrat']);
+        // Indicateurs sur les loyers uniquement : la caution est un dépôt, pas une recette.
+        $base = $user->paiements()->where('type', 'loyer')->where('statut', '!=', 'annule');
+        $totalEncaisse = (clone $base)->sum('montant_paye');
+        $totalReliquat = (clone $base)->sum('reste_a_payer');
+        $totalTransactions = (clone $base)->count();
+        $encaisseMois = (clone $base)
+            ->whereBetween('date_paiement', [now()->startOfMonth(), now()->endOfMonth()])
+            ->sum('montant_paye');
 
         return view('paiements.index', compact(
             'paiements',
@@ -82,247 +61,254 @@ class PaiementController extends Controller
             'totalEncaisse',
             'totalReliquat',
             'totalTransactions',
-            'contrat'
+            'encaisseMois'
         ));
     }
 
-    // ─── Store ──────────────────────────────────────────────
     public function store(Request $request)
     {
+        $userId = $request->user()->id;
+
         $request->validate([
-            'contrat_id'     => 'required|exists:contrats,id',
-            'montant_paye'   => 'required|numeric|min:0.01',
-            'date_paiement'  => 'required|date',
-            'mode_paiement'  => 'required|in:especes,virement,cheque,mobile_money',
+            'contrat_id' => ['required', Rule::exists('contrats', 'id')
+                ->where('gestionnaire_id', $userId)
+                ->where('statut', 'actif')
+                ->whereNull('deleted_at')],
+            'montant_paye' => 'required|numeric|min:1',
+            'date_paiement' => 'required|date|before_or_equal:today',
+            'mode_paiement' => 'required|in:' . Referentiel::keys(Referentiel::MODES_PAIEMENT),
             'type_selection' => 'required|in:simple,multiple',
-            // Requis si simple
-            'mois_annee'     => 'required_if:type_selection,simple',
-            // Requis si multiple
-            'mois_multiples' => 'required_if:type_selection,multiple|array|min:1',
+            'mois_annee' => 'required_if:type_selection,simple|nullable|date_format:Y-m',
+            'mois_multiples' => 'required_if:type_selection,multiple|array|min:1|max:24',
+            'mois_multiples.*' => 'date_format:Y-m',
             'reference_paiement' => 'nullable|string|max:255',
-            'notes'          => 'nullable|string',
+            'notes' => 'nullable|string|max:2000',
+        ], [
+            'contrat_id.exists' => "Ce bail n'est pas actif ou n'appartient pas à votre portefeuille.",
+            'date_paiement.before_or_equal' => "La date d'encaissement ne peut pas être dans le futur.",
         ]);
 
-        $contrat    = Contrat::findOrFail($request->contrat_id);
-        $montantDu  = (float) $contrat->loyer_mensuel;
-        $typeSelection = $request->type_selection;
+        $contrat = Contrat::findOrFail($request->contrat_id);
 
-        // ═══════════════════════════════════════════════════
-        // CAS 1 : PAIEMENT SIMPLE (1 seul mois)
-        // ═══════════════════════════════════════════════════
-        if ($typeSelection === 'simple') {
+        $message = DB::transaction(fn () => $request->type_selection === 'simple'
+            ? $this->encaisserUnMois($request, $contrat)
+            : $this->encaisserPlusieursMois($request, $contrat));
 
-            $date      = \Carbon\Carbon::parse($request->mois_annee);
-            // Forcer le format français avec majuscule initiale
-            $moisAnnee = ucfirst($date->locale('fr')->translatedFormat('F Y'));
-            $montantPaye = (float) $request->montant_paye;
-            $resteAPayer = max(0, $montantDu - $montantPaye);
-
-            $paiementExistant = Paiement::where('contrat_id', $request->contrat_id)
-                ->where('mois_annee', $moisAnnee)
-                ->whereNotIn('statut', ['annule'])
-                ->first();
-
-            if ($paiementExistant) {
-                //  Déjà payé en entier → bloquer
-                if ($paiementExistant->statut === 'paye') {
-                    return back()->withErrors([
-                        'mois_annee' => "Le loyer de {$moisAnnee} a déjà été payé en totalité."
-                    ])->withInput();
-                }
-                //  Partiel → compléter
-                if ($paiementExistant->statut === 'partiel') {
-                    $nouveauMontant = $paiementExistant->montant_paye + $montantPaye;
-                    $nouveauReste   = max(0, $paiementExistant->montant_du - $nouveauMontant);
-                    $nouveauStatut  = $nouveauReste <= 0 ? 'paye' : 'partiel';
-                    
-                    // Générer automatiquement une note de complément si aucune note n'existe
-                    $dateFirstPaiement = $paiementExistant->date_paiement->format('d/m/Y');
-                    $dateComplement = \Carbon\Carbon::parse($request->date_paiement)->format('d/m/Y');
-                    $montantFirstPaiement = number_format($paiementExistant->montant_paye, 0, ',', ' ') . ' FCFA';
-                    
-                    $notesFinales = $paiementExistant->notes;
-                    if (empty($notesFinales) && $nouveauStatut === 'paye') {
-                        // Note auto: date du premier paiement + indication complément
-                        $notesFinales = "Complément de paiement du {$dateFirstPaiement}. "
-                            . "Premier paiement partiel de {$montantFirstPaiement} effectué le {$dateFirstPaiement}, solde réglé le {$dateComplement}.";
-                    } elseif (!empty($notesFinales) && $nouveauStatut === 'paye' && !empty($request->notes)) {
-                        // Ajouter les notes de l'utilisateur si présentes
-                        $notesFinales .= "\n[Complément du {$dateComplement}] " . $request->notes;
-                    }
-                    
-                    $paiementExistant->update([
-                        'montant_paye'  => $nouveauMontant,
-                        'reste_a_payer' => $nouveauReste,
-                        'statut'        => $nouveauStatut,
-                        'date_paiement' => $request->date_paiement,
-                        'notes'         => trim($notesFinales),
-                    ]);
-                    return redirect()->route('paiements.index')
-                        ->with('success', "Complément enregistré pour {$moisAnnee} !");
-                }
-            }
-
-            //  Mois libre ou anticipé → créer
-            Paiement::create([
-                'contrat_id'      => $contrat->id,
-                'locataire_id'    => $contrat->locataire_id,
-                'bien_id'         => $contrat->bien_id,
-                'gestionnaire_id' => auth()->id(),
-                'numero'          => (new Paiement)->genererNumero(),
-                'type'            => $request->type ?? 'loyer',
-                'type_selection'  => 'simple',
-                'montant_du'      => $montantDu,
-                'montant_paye'    => $montantPaye,
-                'reste_a_payer'   => $resteAPayer,
-                'periode_debut'   => $date->copy()->startOfMonth()->toDateString(),
-                'periode_fin'     => $date->copy()->endOfMonth()->toDateString(),
-                'date_echeance'   => $date->copy()->startOfMonth()->toDateString(),
-                'date_paiement'   => $request->date_paiement,
-                'mode_paiement'   => $request->mode_paiement,
-                'mois_annee'      => $moisAnnee,
-                'statut'          => $montantPaye >= $montantDu ? 'paye' : 'partiel',
-                'reference_paiement' => $request->reference_paiement,
-                'notes'           => $request->notes,
-            ]);
-
-            return redirect()->route('paiements.index')
-                ->with('success', "Encaissement enregistré pour {$moisAnnee} !");
-        }
-
-        // ═══════════════════════════════════════════════════
-        // CAS 2 : PAIEMENT MULTIPLE (plusieurs mois)
-        // ═══════════════════════════════════════════════════
-        if ($typeSelection === 'multiple') {
-
-            $moisSelectionnes = $request->mois_multiples; // ['2026-03','2026-05',...]
-            $moisIgnores  = [];
-            $moisCreees   = [];
-            $moisCompletes = [];
-
-            foreach ($moisSelectionnes as $moisRaw) {
-                $date      = \Carbon\Carbon::parse($moisRaw);
-                $moisAnnee = ucfirst($date->locale('fr')->translatedFormat('F Y'));
-
-                $existant = Paiement::where('contrat_id', $contrat->id)
-                    ->where('mois_annee', $moisAnnee)
-                    ->whereNotIn('statut', ['annule'])
-                    ->first();
-
-                if ($existant && $existant->statut === 'paye') {
-                    // Ignorer ce mois — déjà payé
-                    $moisIgnores[] = $moisAnnee;
-                    continue;
-                }
-
-                if ($existant && $existant->statut === 'partiel') {
-                    // Compléter ce mois
-                    $dateFirstPaiement = $existant->date_paiement->format('d/m/Y');
-                    $dateComplement = \Carbon\Carbon::parse($request->date_paiement)->format('d/m/Y');
-                    $montantFirstPaiement = number_format($existant->montant_paye, 0, ',', ' ') . ' FCFA';
-                    
-                    // Générer automatiquement une note de complément si aucune note n'existe
-                    $notesFinales = $existant->notes;
-                    if (empty($notesFinales)) {
-                        $notesFinales = "Complément de paiement du {$dateFirstPaiement}. "
-                            . "Premier paiement partiel de {$montantFirstPaiement} effectué le {$dateFirstPaiement}, solde réglé le {$dateComplement}.";
-                    } elseif (!empty($request->notes)) {
-                        $notesFinales .= "\n[Complément du {$dateComplement}] " . $request->notes;
-                    }
-                    
-                    $existant->update([
-                        'montant_paye'  => $montantDu,
-                        'reste_a_payer' => 0,
-                        'statut'        => 'paye',
-                        'date_paiement' => $request->date_paiement,
-                        'notes'         => trim($notesFinales),
-                    ]);
-                    $moisCompletes[] = $moisAnnee;
-                    continue;
-                }
-
-                // Créer un nouveau paiement pour ce mois
-                Paiement::create([
-                    'contrat_id'      => $contrat->id,
-                    'locataire_id'    => $contrat->locataire_id,
-                    'bien_id'         => $contrat->bien_id,
-                    'gestionnaire_id' => auth()->id(),
-                    'numero'          => (new Paiement)->genererNumero(),
-                    'type'            => 'loyer',
-                    'type_selection'  => 'multiple',
-                    'mois_concernes'  => [$moisRaw],
-                    'montant_du'      => $montantDu,
-                    'montant_paye'    => $montantDu,
-                    'reste_a_payer'   => 0,
-                    'periode_debut'   => $date->copy()->startOfMonth()->toDateString(),
-                    'periode_fin'     => $date->copy()->endOfMonth()->toDateString(),
-                    'date_echeance'   => $date->copy()->startOfMonth()->toDateString(),
-                    'date_paiement'   => $request->date_paiement,
-                    'mode_paiement'   => $request->mode_paiement,
-                    'mois_annee'      => $moisAnnee,
-                    'statut'          => 'paye',
-                    'notes'           => $request->notes,
-                ]);
-                $moisCreees[] = $moisAnnee;
-            }
-
-            // Construction du message de retour
-            $message = '';
-            if (!empty($moisCreees)) {
-                $message .= count($moisCreees) . ' paiement(s) créé(s) : '
-                    . implode(', ', $moisCreees) . '. ';
-            }
-            if (!empty($moisCompletes)) {
-                $message .= count($moisCompletes) . ' solde(s) complété(s) : '
-                    . implode(', ', $moisCompletes) . '. ';
-            }
-            if (!empty($moisIgnores)) {
-                $message .= 'Ignoré(s) car déjà réglé(s) : '
-                    . implode(', ', $moisIgnores) . '.';
-            }
-
-            if (empty($moisCreees) && empty($moisCompletes)) {
-                return back()->withErrors([
-                    'mois_multiples' => 'Tous les mois sélectionnés sont déjà réglés : '
-                        . implode(', ', $moisIgnores)
-                ])->withInput();
-            }
-
-            return redirect()->route('paiements.index')
-                ->with('success', trim($message));
-        }
+        return redirect()->route('paiements.index')->with('success', $message);
     }
 
-    // ─── Show ───────────────────────────────────────────────
+    /**
+     * Encaissement d'un seul mois, éventuellement partiel ou en complément d'un acompte.
+     */
+    private function encaisserUnMois(Request $request, Contrat $contrat): string
+    {
+        $mois = Carbon::createFromFormat('Y-m', $request->mois_annee)->startOfMonth();
+        $moisAnnee = $this->libelleMois($mois);
+        $montant = (float) $request->montant_paye;
+
+        $existant = $this->paiementDuMois($contrat, $moisAnnee);
+
+        if ($existant?->estPaye()) {
+            throw ValidationException::withMessages([
+                'mois_annee' => "Le loyer de {$moisAnnee} est déjà soldé.",
+            ]);
+        }
+
+        if ($existant) {
+            if ($montant > (float) $existant->reste_a_payer) {
+                throw ValidationException::withMessages([
+                    'montant_paye' => 'Le montant dépasse le reste à payer pour ' . $moisAnnee
+                        . ' (' . number_format($existant->reste_a_payer, 0, ',', ' ') . ' FCFA).',
+                ]);
+            }
+
+            $this->completer($existant, $montant, $request);
+
+            return $existant->estPaye()
+                ? "Loyer de {$moisAnnee} soldé. La quittance est disponible."
+                : "Acompte enregistré pour {$moisAnnee}. Reste dû : {$existant->reste_a_payer_format}.";
+        }
+
+        $montantDu = (float) $contrat->loyer_mensuel;
+
+        if ($montant > $montantDu) {
+            throw ValidationException::withMessages([
+                'montant_paye' => 'Le montant dépasse le loyer mensuel (' . $contrat->loyer_mensuel_format
+                    . '). Utilisez la sélection de plusieurs mois pour une avance.',
+            ]);
+        }
+
+        $paiement = $this->creerPaiement($contrat, $mois, $request, [
+            'type_selection' => 'simple',
+            'montant_paye' => $montant,
+            'statut' => $montant >= $montantDu ? 'paye' : 'partiel',
+            'reference_paiement' => $request->reference_paiement,
+        ]);
+
+        return $paiement->estPaye()
+            ? "Loyer de {$moisAnnee} encaissé. La quittance est disponible."
+            : "Acompte enregistré pour {$moisAnnee}. Reste dû : {$paiement->reste_a_payer_format}.";
+    }
+
+    /**
+     * Encaissement groupé : chaque mois est soldé intégralement.
+     */
+    private function encaisserPlusieursMois(Request $request, Contrat $contrat): string
+    {
+        $crees = $completes = $ignores = [];
+
+        $moisListe = collect($request->mois_multiples)->unique()->sort()->values();
+
+        foreach ($moisListe as $moisRaw) {
+            $mois = Carbon::createFromFormat('Y-m', $moisRaw)->startOfMonth();
+            $moisAnnee = $this->libelleMois($mois);
+            $existant = $this->paiementDuMois($contrat, $moisAnnee);
+
+            if ($existant?->estPaye()) {
+                $ignores[] = $moisAnnee;
+                continue;
+            }
+
+            if ($existant) {
+                $this->completer($existant, (float) $existant->reste_a_payer, $request);
+                $completes[] = $moisAnnee;
+                continue;
+            }
+
+            $this->creerPaiement($contrat, $mois, $request, [
+                'type_selection' => 'multiple',
+                'mois_concernes' => $moisListe->all(),
+                'montant_paye' => $contrat->loyer_mensuel,
+                'statut' => 'paye',
+                'reference_paiement' => $request->reference_paiement,
+            ]);
+            $crees[] = $moisAnnee;
+        }
+
+        if (empty($crees) && empty($completes)) {
+            throw ValidationException::withMessages([
+                'mois_multiples' => 'Tous les mois sélectionnés sont déjà soldés : ' . implode(', ', $ignores) . '.',
+            ]);
+        }
+
+        return collect([
+            $crees ? count($crees) . ' mois encaissé(s) : ' . implode(', ', $crees) . '.' : null,
+            $completes ? count($completes) . ' solde(s) réglé(s) : ' . implode(', ', $completes) . '.' : null,
+            $ignores ? 'Déjà soldé(s), ignoré(s) : ' . implode(', ', $ignores) . '.' : null,
+        ])->filter()->implode(' ');
+    }
+
+    private function paiementDuMois(Contrat $contrat, string $moisAnnee): ?Paiement
+    {
+        return Paiement::where('contrat_id', $contrat->id)
+            ->where('type', 'loyer')
+            ->where('mois_annee', $moisAnnee)
+            ->where('statut', '!=', 'annule')
+            ->lockForUpdate()
+            ->first();
+    }
+
+    private function completer(Paiement $paiement, float $montant, Request $request): void
+    {
+        $nouveauMontant = (float) $paiement->montant_paye + $montant;
+        $reste = max(0, (float) $paiement->montant_du - $nouveauMontant);
+        $dateComplement = Carbon::parse($request->date_paiement)->format('d/m/Y');
+
+        $historique = trim(($paiement->notes ? $paiement->notes . "\n" : '')
+            . "Versement de " . number_format($montant, 0, ',', ' ') . " FCFA le {$dateComplement}"
+            . ($request->filled('notes') ? ' — ' . $request->notes : '') . '.');
+
+        $paiement->update([
+            'montant_paye' => $nouveauMontant,
+            'reste_a_payer' => $reste,
+            'statut' => $reste <= 0 ? 'paye' : 'partiel',
+            'date_paiement' => $request->date_paiement,
+            'mode_paiement' => $request->mode_paiement,
+            'notes' => $historique,
+        ]);
+    }
+
+    private function creerPaiement(Contrat $contrat, Carbon $mois, Request $request, array $attributs): Paiement
+    {
+        $jour = min((int) ($contrat->jour_paiement ?: 1), $mois->daysInMonth);
+
+        return Paiement::create(array_merge([
+            'contrat_id' => $contrat->id,
+            'locataire_id' => $contrat->locataire_id,
+            'bien_id' => $contrat->bien_id,
+            'gestionnaire_id' => $request->user()->id,
+            'type' => 'loyer',
+            'montant_du' => $contrat->loyer_mensuel,
+            'periode_debut' => $mois->copy()->startOfMonth()->toDateString(),
+            'periode_fin' => $mois->copy()->endOfMonth()->toDateString(),
+            'date_echeance' => $mois->copy()->day($jour)->toDateString(),
+            'date_paiement' => $request->date_paiement,
+            'mode_paiement' => $request->mode_paiement,
+            'mois_annee' => $this->libelleMois($mois),
+            'notes' => $request->notes,
+        ], $attributs));
+    }
+
+    private function libelleMois(Carbon $mois): string
+    {
+        return ucfirst($mois->copy()->locale('fr')->translatedFormat('F Y'));
+    }
+
     public function show(Paiement $paiement)
     {
-        $paiement->load(['locataire', 'bien', 'contrat', 'gestionnaire']);
+        $this->authorize('view', $paiement);
+
+        $paiement->load(['locataire', 'bien', 'contrat', 'gestionnaire', 'annulePar']);
+
         return view('paiements.show', compact('paiement'));
     }
 
-    // ─── Quittance ──────────────────────────────────────────
+    /**
+     * Annule un encaissement saisi par erreur. Le paiement est conservé pour l'historique,
+     * sort des totaux, et le mois concerné redevient payable.
+     */
+    public function annuler(Request $request, Paiement $paiement)
+    {
+        $this->authorize('update', $paiement);
 
-    // / ─── Quittance ───────────────────────────────────────────────
+        if ($paiement->estAnnule()) {
+            return back()->with('error', 'Cet encaissement est déjà annulé.');
+        }
+
+        $data = $request->validate([
+            'motif_annulation' => 'required|string|min:5|max:1000',
+        ], [
+            'motif_annulation.required' => "Indiquez le motif de l'annulation.",
+            'motif_annulation.min' => 'Le motif doit être un peu plus précis.',
+        ]);
+
+        $paiement->annuler($data['motif_annulation'], $request->user());
+
+        return redirect()->route('paiements.show', $paiement)
+            ->with('success', "L'encaissement {$paiement->numero} a été annulé." . ($paiement->estLoyer() ? ' Le mois peut être encaissé à nouveau.' : ''));
+    }
+
     public function generateQuittance(Paiement $paiement)
     {
+        $this->authorize('view', $paiement);
+
+        if (! $paiement->delivreQuittance()) {
+            return back()->with('error', 'Une quittance ne peut être délivrée que pour un loyer entièrement réglé.');
+        }
+
         $paiement->load(['locataire', 'bien', 'contrat']);
 
-        // Sauvegarde quittance en base
-        if (!$paiement->quittance_generee) {
+        if (! $paiement->quittance_generee) {
             $paiement->update([
-                'quittance_generee'         => true,
-                'numero_quittance'          => $paiement->genererNumeroQuittance(),
+                'quittance_generee' => true,
+                'numero_quittance' => $paiement->numero_quittance ?: $paiement->genererNumeroQuittance(),
                 'date_generation_quittance' => now()->toDateString(),
             ]);
         }
 
-        $pdf = Pdf::loadView('paiements.quittance_pdf', [
+        return Pdf::loadView('paiements.quittance_pdf', [
             'paiement' => $paiement,
-            'date'     => now()->format('d/m/Y'),
-        ]);
-
-        return $pdf->download(
-            'Quittance_' . $paiement->numero . '_' . $paiement->mois_annee . '.pdf'
-        );
+            'date' => now()->format('d/m/Y'),
+        ])->download('Quittance_' . $paiement->numero_quittance . '.pdf');
     }
 }

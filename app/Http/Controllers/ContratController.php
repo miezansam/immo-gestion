@@ -2,215 +2,267 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Contrat;
 use App\Models\Bien;
-use App\Models\Locataire;
+use App\Models\Contrat;
 use App\Models\Paiement;
-use Illuminate\Http\Request;
-use Carbon\Carbon;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Database\QueryException;
+use App\Support\Referentiel;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ContratController extends Controller
 {
-    /**
-     * Affiche la liste ET le formulaire (Vue Unique)
-     */
-    // Dans ContratController.php
-
     public function index(Request $request)
     {
-        $user = auth()->user();
+        $user = $request->user();
 
-        $query = $user->contrats()->with(['bien', 'locataire']);
-        if ($request->filled('search')) {
-            $query->recherche($request->search);
-        }
-        $contrats = $query->latest()->paginate(10);
+        $contrats = $user->contrats()
+            ->with(['bien', 'locataire'])
+            ->when($request->filled('search'), fn ($q) => $q->recherche($request->search))
+            ->when($request->filled('statut') && $request->statut !== 'tous', fn ($q) => $q->where('statut', $request->statut))
+            ->latest()
+            ->paginate(10)
+            ->withQueryString();
 
-        $biens = $user->biens()->where('statut', 'disponible')->get();
-
-        // MODIFICATION ICI : On enlève le ->where('actif', true) pour tester
-        $locataires = $user->locataires()->get();
+        $biens = $user->biens()->disponibles()->orderBy('titre')->get();
+        $locataires = $user->locataires()->where('actif', true)->orderBy('nom')->get();
 
         return view('contrats.index', compact('contrats', 'biens', 'locataires'));
     }
-    // Enregistre le contrat
-    
+
     public function store(Request $request)
-    {   
-        
+    {
+        $userId = $request->user()->id;
 
         $validated = $request->validate([
-            'bien_id' => 'required|exists:biens,id',
-            'locataire_id' => 'required|exists:locataires,id',
+            'bien_id' => ['required', Rule::exists('biens', 'id')->where('gestionnaire_id', $userId)->whereNull('deleted_at')],
+            'locataire_id' => ['required', Rule::exists('locataires', 'id')->where('gestionnaire_id', $userId)->whereNull('deleted_at')],
             'date_debut' => 'required|date',
-            'duree_mois' => 'required|integer|min:1',
-            'loyer_mensuel' => 'required|numeric',
-            'caution' => 'required|numeric',
-            'mode_paiement' => 'required|string',
-            'jour_paiement' => 'required|integer|between:1,31',
+            'duree_mois' => 'required|integer|min:1|max:120',
+            'loyer_mensuel' => 'required|numeric|min:0',
+            'caution' => 'required|numeric|min:0',
+            'charges_mensuelles' => 'nullable|numeric|min:0',
+            'mode_paiement' => 'required|in:' . Referentiel::keys(Referentiel::MODES_PAIEMENT),
+            'jour_paiement' => 'required|integer|between:1,28',
             'animaux_autorises' => 'sometimes|boolean',
             'renouvellement_automatique' => 'sometimes|boolean',
-            'date_signature' => 'sometimes|date',
-            'clauses_particulieres' => 'nullable|string',
+            'date_signature' => 'nullable|date',
+            'conditions_particulieres' => 'nullable|string|max:5000',
             'date_etat_lieux_entree' => 'nullable|date',
-            'frais_agence' => 'nullable|numeric',
-            'notes' => 'nullable|string',
-            'etat_lieux_entree' => 'nullable|string',
+            'frais_agence' => 'nullable|numeric|min:0',
+            'notes' => 'nullable|string|max:5000',
+            'etat_lieux_entree' => 'nullable|string|max:5000',
+            'caution_encaissee' => 'sometimes|boolean',
+            'frais_encaisses' => 'sometimes|boolean',
+        ], [
+            'bien_id.exists' => 'Ce bien ne fait pas partie de votre portefeuille.',
+            'locataire_id.exists' => 'Ce locataire ne fait pas partie de votre portefeuille.',
+            'jour_paiement.between' => "Le jour d'échéance doit être compris entre le 1er et le 28 du mois.",
         ]);
 
-        // 1. On parse la date
-        $dateDebut = \Carbon\Carbon::parse($request->date_debut);
+        $dateDebut = Carbon::parse($validated['date_debut']);
 
-        // 2. On calcule la date de fin en forçant le type ENTIER (int)
-        $validated['date_fin'] = $dateDebut->copy()->addMonths((int)$request->duree_mois);
-
-        // 3. Données automatiques
-        $validated['gestionnaire_id'] = auth()->id();
+        $validated['date_fin'] = $dateDebut->copy()->addMonthsNoOverflow((int) $validated['duree_mois'])->subDay();
+        $validated['gestionnaire_id'] = $userId;
         $validated['statut'] = 'actif';
-        $validated['date_signature'] = $request->date_signature ?? now();
+        $validated['date_signature'] = $validated['date_signature'] ?? now()->toDateString();
+        $validated['charges_mensuelles'] = $validated['charges_mensuelles'] ?? 0;
+        $validated['frais_agence'] = $validated['frais_agence'] ?? 0;
+        $validated['animaux_autorises'] = $request->boolean('animaux_autorises');
+        $validated['renouvellement_automatique'] = $request->boolean('renouvellement_automatique');
+        $encaissements = [
+            'caution' => $request->boolean('caution_encaissee') ? (float) $validated['caution'] : 0,
+            'frais_agence' => $request->boolean('frais_encaisses') ? (float) $validated['frais_agence'] : 0,
+        ];
+        unset($validated['caution_encaissee'], $validated['frais_encaisses']);
+        // Le champ texte de l'état des lieux est stocké dans une colonne JSON.
+        $validated['etat_lieux_entree'] = filled($validated['etat_lieux_entree'] ?? null)
+            ? ['observations' => $validated['etat_lieux_entree']]
+            : null;
 
-        // 4. Checkboxes
-        $validated['animaux_autorises'] = $request->has('animaux_autorises');
-        $validated['renouvellement_automatique'] = $request->has('renouvellement_automatique');
+        $contrat = DB::transaction(function () use ($validated, $dateDebut, $userId, $encaissements) {
+            // Verrou sur le bien : deux baux ne peuvent pas être signés en même temps sur le même logement.
+            $bien = Bien::whereKey($validated['bien_id'])->lockForUpdate()->firstOrFail();
 
-        // 5. Création
-        $contrat = \App\Models\Contrat::create($validated);
+            if (! $bien->estDisponible()) {
+                throw ValidationException::withMessages([
+                    'bien_id' => "Le bien « {$bien->titre} » n'est plus disponible.",
+                ]);
+            }
 
-        // 6. Mise à jour du bien
-        $contrat->bien->update(['statut' => 'occupe']);
+            $contrat = Contrat::create($validated);
+            $bien->update(['statut' => 'occupe']);
 
-        // 7. Créer le paiement pour le premier mois (considéré comme payé)
-        $datePremierMois = \Carbon\Carbon::parse($request->date_debut);
-        $moisAnneePremier = ucfirst($datePremierMois->locale('fr')->translatedFormat('F Y'));
+            // Le premier loyer est encaissé à la signature.
+            Paiement::create([
+                'contrat_id' => $contrat->id,
+                'locataire_id' => $contrat->locataire_id,
+                'bien_id' => $contrat->bien_id,
+                'gestionnaire_id' => $userId,
+                'type' => 'loyer',
+                'type_selection' => 'simple',
+                'montant_du' => $contrat->loyer_mensuel,
+                'montant_paye' => $contrat->loyer_mensuel,
+                'periode_debut' => $dateDebut->copy()->startOfMonth()->toDateString(),
+                'periode_fin' => $dateDebut->copy()->endOfMonth()->toDateString(),
+                'date_echeance' => $dateDebut->copy()->startOfMonth()->toDateString(),
+                'date_paiement' => $validated['date_signature'],
+                'mode_paiement' => $contrat->mode_paiement,
+                'mois_annee' => ucfirst($dateDebut->locale('fr')->translatedFormat('F Y')),
+                'statut' => 'paye',
+                'reference_paiement' => 'Premier loyer',
+                'notes' => 'Encaissé à la signature du bail.',
+            ]);
 
-        \App\Models\Paiement::create([
-            'contrat_id'      => $contrat->id,
-            'locataire_id'    => $contrat->locataire_id,
-            'bien_id'         => $contrat->bien_id,
-            'gestionnaire_id' => auth()->id(),
-            'numero'          => (new \App\Models\Paiement)->genererNumero(),
-            'type'            => 'loyer',
-            'type_selection'  => 'simple',
-            'montant_du'      => $contrat->loyer_mensuel,
-            'montant_paye'    => $contrat->loyer_mensuel,
-            'reste_a_payer'   => 0,
-            'periode_debut'   => $datePremierMois->copy()->startOfMonth()->toDateString(),
-            'periode_fin'     => $datePremierMois->copy()->endOfMonth()->toDateString(),
-            'date_echeance'   => $datePremierMois->copy()->startOfMonth()->toDateString(),
-            'date_paiement'   => $request->date_signature ?? $request->date_debut,
-            'mode_paiement'   => $request->mode_paiement,
-            'mois_annee'      => $moisAnneePremier,
-            'statut'          => 'paye',
-            'reference_paiement' => 'Paiement initial - Premier mois',
-            'notes'           => 'Paiement automatique lors de la validation du contrat',
-        ]);
+            // Caution et frais d'agence versés à la signature : tracés comme encaissements distincts.
+            foreach ($encaissements as $type => $montant) {
+                if ($montant <= 0) {
+                    continue;
+                }
+                Paiement::create([
+                    'contrat_id' => $contrat->id,
+                    'locataire_id' => $contrat->locataire_id,
+                    'bien_id' => $contrat->bien_id,
+                    'gestionnaire_id' => $userId,
+                    'type' => $type,
+                    'type_selection' => 'simple',
+                    'montant_du' => $montant,
+                    'montant_paye' => $montant,
+                    'date_echeance' => $validated['date_signature'],
+                    'date_paiement' => $validated['date_signature'],
+                    'mode_paiement' => $contrat->mode_paiement,
+                    'statut' => 'paye',
+                    'reference_paiement' => $type === 'caution' ? 'Dépôt de garantie' : "Frais d'agence",
+                    'notes' => 'Versé à la signature du bail.',
+                ]);
+            }
 
-        return redirect()->route('contrats.index')->with('success', "Le bail {$contrat->numero} a été généré avec succès ! Le premier mois est marqué comme payé.");
+            return $contrat;
+        });
+
+        return redirect()->route('contrats.show', $contrat)
+            ->with('success', "Bail {$contrat->numero} signé. Les sommes versées à la signature ont été enregistrées.");
     }
 
-    /**
-     * Affiche les détails d'un contrat
-     */
     public function show(Contrat $contrat)
     {
+        $this->authorize('view', $contrat);
+
         $contrat->load(['bien', 'locataire']);
 
         $paiements = $contrat->paiements()
-            ->orderByDesc('date_paiement')
-            ->paginate(5);
+            ->orderByDesc('periode_debut')
+            ->paginate(6);
 
         return view('contrats.show', compact('contrat', 'paiements'));
     }
 
-    public function generatePDF($id)
+    public function generatePDF(Contrat $contrat)
     {
-        $contrat = Contrat::with(['bien', 'locataire'])->findOrFail($id);
+        $this->authorize('view', $contrat);
 
-        // On prépare les données pour la vue PDF
-        $data = [
+        $contrat->load(['bien', 'locataire', 'gestionnaire']);
+
+        return Pdf::loadView('contrats.pdf_template', [
             'contrat' => $contrat,
-            'date' => date('d/m/Y'),
-        ];
-
-        // Chargement de la vue spécifique pour le PDF
-        $pdf = Pdf::loadView('contrats.pdf_template', $data);
-
-        // Téléchargement du fichier
-        return $pdf->download('Contrat_Bail_' . $contrat->numero . '.pdf');
+            'date' => now()->format('d/m/Y'),
+        ])->download('Contrat_Bail_' . $contrat->numero . '.pdf');
     }
 
-    public function edit(Contrat $contrat)
+    public function edit(Request $request, Contrat $contrat)
     {
-        // On récupère les biens et locataires au cas où (même si on bloque le changement ici pour la sécurité)
-        $biens = Bien::all();
-        $locataires = Locataire::all();
+        $this->authorize('update', $contrat);
+
+        $biens = $request->user()->biens()->orderBy('titre')->get();
+        $locataires = $request->user()->locataires()->orderBy('nom')->get();
+
         return view('contrats.edit', compact('contrat', 'biens', 'locataires'));
     }
 
     public function update(Request $request, Contrat $contrat)
     {
+        $this->authorize('update', $contrat);
+
         $validated = $request->validate([
             'date_debut' => 'required|date',
-            'duree_mois' => 'required|integer',
-            'loyer_mensuel' => 'required|numeric',
-            'caution' => 'required|numeric',
-            'statut' => 'required|string',
-            'mode_paiement' => 'required|string',
-            'jour_paiement' => 'required|integer|between:1,31', // Ajouté pour cohérence
+            'duree_mois' => 'required|integer|min:1|max:120',
+            'loyer_mensuel' => 'required|numeric|min:0',
+            'caution' => 'required|numeric|min:0',
+            'statut' => 'required|in:' . Referentiel::keys(Referentiel::STATUTS_CONTRAT),
+            'mode_paiement' => 'required|in:' . Referentiel::keys(Referentiel::MODES_PAIEMENT),
+            'jour_paiement' => 'required|integer|between:1,28',
             'animaux_autorises' => 'sometimes|boolean',
             'renouvellement_automatique' => 'sometimes|boolean',
-            'date_etat_des_lieux' => 'nullable|date',
-            'frais_agence' => 'nullable|numeric',
-            'etat_des_lieux_entree' => 'nullable|string',
-            'notes' => 'nullable|string',
+            'frais_agence' => 'nullable|numeric|min:0',
+            'etat_lieux_entree' => 'nullable|string|max:5000',
+            'notes' => 'nullable|string|max:5000',
             'date_etat_lieux_entree' => 'nullable|date',
+            'motif_resiliation' => 'nullable|string|max:2000',
         ]);
 
-        // Recalcul de la date de fin
-        $dateDebut = \Carbon\Carbon::parse($request->date_debut);
-        $validated['date_fin'] = $dateDebut->copy()->addMonths((int)$request->duree_mois);
+        $validated['date_fin'] = Carbon::parse($validated['date_debut'])
+            ->addMonthsNoOverflow((int) $validated['duree_mois'])->subDay();
+        $validated['renouvellement_automatique'] = $request->boolean('renouvellement_automatique');
+        $validated['animaux_autorises'] = $request->boolean('animaux_autorises');
+        $validated['frais_agence'] = $validated['frais_agence'] ?? 0;
 
-        // Gestion propre des checkboxes (si décoché, n'existe pas dans $request)
-        $validated['renouvellement_automatique'] = $request->has('renouvellement_automatique');
-        $validated['animaux_autorises'] = $request->has('animaux_autorises');
-
-        // Si le statut passe à "résilié", mettre à jour le bien et ajouter la date + heure de résiliation
-        if ($request->statut === 'resilie' && $contrat->statut !== 'resilie') {
-            $validated['date_resiliation'] = now();
-            // Remettre le bien en disponible
-            if ($contrat->bien) {
-                $contrat->bien->update(['statut' => 'disponible']);
-            }
+        if (array_key_exists('etat_lieux_entree', $validated)) {
+            $validated['etat_lieux_entree'] = filled($validated['etat_lieux_entree'])
+                ? ['observations' => $validated['etat_lieux_entree']]
+                : null;
         }
 
-        // Si le statut repasse à "actif", remettre le bien en occupé
-        if ($request->statut === 'actif' && $contrat->statut === 'resilie') {
-            if ($contrat->bien) {
-                $contrat->bien->update(['statut' => 'occupe']);
+        DB::transaction(function () use ($contrat, $validated) {
+            $ancienStatut = $contrat->statut;
+            $nouveauStatut = $validated['statut'];
+            $bien = $contrat->bien()->lockForUpdate()->first();
+
+            if ($ancienStatut === 'actif' && $nouveauStatut !== 'actif') {
+                if ($nouveauStatut === 'resilie') {
+                    $validated['date_resiliation'] = now();
+                }
+                $bien?->update(['statut' => 'disponible']);
             }
-        }
 
-        $contrat->update($validated);
+            if ($ancienStatut !== 'actif' && $nouveauStatut === 'actif') {
+                $autreBailActif = Contrat::where('bien_id', $contrat->bien_id)
+                    ->whereKeyNot($contrat->id)
+                    ->where('statut', 'actif')
+                    ->exists();
 
-        return redirect()->route('contrats.index')->with('success', 'Le contrat a été mis à jour avec succès.');
+                if ($autreBailActif) {
+                    throw ValidationException::withMessages([
+                        'statut' => 'Un autre bail actif existe déjà sur ce bien.',
+                    ]);
+                }
+
+                $validated['date_resiliation'] = null;
+                $bien?->update(['statut' => 'occupe']);
+            }
+
+            $contrat->update($validated);
+        });
+
+        return redirect()->route('contrats.show', $contrat)
+            ->with('success', 'Le bail a été mis à jour.');
     }
+
     public function destroy(Contrat $contrat)
     {
-        // 1. Récupérer le bien associé avant de supprimer le contrat
-        $bien = $contrat->bien;
+        $this->authorize('delete', $contrat);
 
-        // 2. Supprimer le contrat
-        $contrat->delete();
+        DB::transaction(function () use ($contrat) {
+            if ($contrat->estActif()) {
+                $contrat->bien?->update(['statut' => 'disponible']);
+            }
 
-        // 3. Remettre le bien en statut 'disponible'
-        if ($bien) {
-            $bien->update(['statut' => 'disponible']);
-        }
+            $contrat->delete();
+        });
 
         return redirect()->route('contrats.index')
-            ->with('success', 'Le bail a été annulé et le bien est à nouveau disponible.');
+            ->with('success', "Le bail {$contrat->numero} a été archivé.");
     }
 }
