@@ -1,31 +1,22 @@
-<x-guest-layout>
-    <div class="mb-4 text-sm text-gray-600">
-        {{ __('Thanks for signing up! Before getting started, could you verify your email address by clicking on the link we just emailed to you? If you didn\'t receive the email, we will gladly send you another.') }}
+<x-guest-layout title="Vérification de l'e-mail">
+    <div class="mb-8">
+        <h1 class="font-display text-[34px] leading-tight text-ink">Vérifiez votre e-mail.</h1>
+        <p class="mt-2 text-[15px] text-gray-500">Un lien de confirmation vient de vous être envoyé. Cliquez dessus pour activer votre espace.</p>
     </div>
 
     @if (session('status') == 'verification-link-sent')
-        <div class="mb-4 font-medium text-sm text-green-600">
-            {{ __('A new verification link has been sent to the email address you provided during registration.') }}
-        </div>
+        <x-auth-session-status class="mb-6" status="Un nouveau lien a été envoyé à votre adresse e-mail." />
     @endif
 
-    <div class="mt-4 flex items-center justify-between">
+    <div class="flex items-center justify-between gap-4">
         <form method="POST" action="{{ route('verification.send') }}">
             @csrf
-
-            <div>
-                <x-primary-button>
-                    {{ __('Resend Verification Email') }}
-                </x-primary-button>
-            </div>
+            <button type="submit" class="btn-primary">Renvoyer le lien</button>
         </form>
 
-        <form method="POST" action="{{ route('logout') }}" onsubmit="event.preventDefault(); confirmLogout().then(confirmed => { if(confirmed) this.submit(); })">
+        <form method="POST" action="{{ route('logout') }}">
             @csrf
-
-            <button type="submit" class="underline text-sm text-gray-600 hover:text-gray-900 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
-                {{ __('Log Out') }}
-            </button>
+            <button type="submit" class="btn-ghost">Se déconnecter</button>
         </form>
     </div>
 </x-guest-layout>
