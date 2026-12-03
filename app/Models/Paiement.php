@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasSequentialReference;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Paiement extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasSequentialReference, SoftDeletes;
 
     protected $fillable = [
         'numero',
@@ -39,6 +40,9 @@ class Paiement extends Model
         'description',
         'notes',
         'fichier_recu',
+        'annule_le',
+        'annule_par',
+        'motif_annulation',
     ];
 
     protected $casts = [
@@ -53,6 +57,7 @@ class Paiement extends Model
         'penalite'                  => 'decimal:2',
         'quittance_generee'         => 'boolean',
         'mois_concernes'            => 'array',
+        'annule_le'                 => 'datetime',
     ];
 
     // ─── Relations ──────────────────────────────────────────
@@ -118,7 +123,7 @@ class Paiement extends Model
     
     public function getEstEnRetardAttribute(): bool
     {
-        if (!$this->date_paiement || !$this->contrat) return false;
+        if (!$this->date_paiement || !$this->contrat || !$this->estLoyer() || $this->estAnnule()) return false;
 
         $jourPaiement = $this->contrat->jour_paiement ?? 5;
         // Date limite = jour_paiement du mois concerné
@@ -163,6 +168,63 @@ class Paiement extends Model
         return $this->statut === 'paye';
     }
 
+    public function estLoyer(): bool
+    {
+        return $this->type === 'loyer';
+    }
+
+    public function estAnnule(): bool
+    {
+        return $this->statut === 'annule';
+    }
+
+    /** Seul un loyer entièrement réglé donne lieu à une quittance. */
+    public function delivreQuittance(): bool
+    {
+        return $this->estLoyer() && $this->estPaye();
+    }
+
+    public function getTypeLibelleAttribute(): string
+    {
+        return [
+            'loyer' => 'Loyer',
+            'caution' => 'Caution',
+            'frais_agence' => "Frais d'agence",
+            'charges' => 'Charges',
+            'eau' => 'Eau',
+            'electricite' => 'Électricité',
+            'reparation' => 'Réparation',
+            'penalite' => 'Pénalité',
+        ][$this->type] ?? 'Autre';
+    }
+
+    /** Libellé de la période (mois pour un loyer, nature du versement sinon). */
+    public function getLibellePeriodeAttribute(): string
+    {
+        return $this->estLoyer()
+            ? \App\Support\Referentiel::moisFr($this->mois_annee)
+            : $this->type_libelle;
+    }
+
+    /**
+     * Annule l'encaissement sans l'effacer : il sort des totaux et le mois redevient payable.
+     */
+    public function annuler(string $motif, ?User $par = null): void
+    {
+        $this->forceFill([
+            'statut' => 'annule',
+            'annule_le' => now(),
+            'annule_par' => $par?->id,
+            'motif_annulation' => $motif,
+            'quittance_generee' => false,
+        ])->save();
+    }
+
+    public function annulePar()
+    {
+        return $this->belongsTo(User::class, 'annule_par');
+    }
+
     public function calculerJoursRetard()
     {
         if (!$this->date_echeance || !$this->date_paiement) {
@@ -173,27 +235,17 @@ class Paiement extends Model
             return 0;
         }
 
-        return $this->date_echeance->diffInDays($this->date_paiement);
+        return (int) $this->date_echeance->diffInDays($this->date_paiement);
     }
 
     public function genererNumero()
     {
-        $lastPaiement = static::orderBy('id', 'desc')->first();
-        $number = $lastPaiement ? $lastPaiement->id + 1 : 1;
-        return 'PAY-' . date('Y') . '-' . str_pad($number, 4, '0', STR_PAD_LEFT);
+        return static::nextReference('numero', 'PAY');
     }
 
     public function genererNumeroQuittance()
     {
-        $year = date('Y');
-        $last = static::whereNotNull('numero_quittance')
-            ->where('numero_quittance', 'like', "QUI-{$year}%")
-            ->orderBy('id', 'desc')->first();
-        $number = 1;
-        if ($last && preg_match('/QUI-\d{4}-(\d+)/', $last->numero_quittance, $m)) {
-            $number = intval($m[1]) + 1;
-        }
-        return 'QUI-' . $year . '-' . str_pad($number, 4, '0', STR_PAD_LEFT);
+        return static::nextReference('numero_quittance', 'QUI');
     }
 
     // ─── Boot ───────────────────────────────────────────────
@@ -211,8 +263,8 @@ class Paiement extends Model
                 $paiement->montant_du - ($paiement->montant_paye ?? 0)
             );
 
-            // Générer quittance automatiquement pour paiement payé en totalité
-            if ($paiement->statut === 'paye' && empty($paiement->numero_quittance)) {
+            // Quittance automatique pour un loyer payé en totalité
+            if ($paiement->delivreQuittance() && empty($paiement->numero_quittance)) {
                 $paiement->quittance_generee = true;
                 $paiement->numero_quittance = $paiement->genererNumeroQuittance();
                 $paiement->date_generation_quittance = now()->toDateString();
@@ -224,7 +276,7 @@ class Paiement extends Model
 
         static::updating(function ($paiement) {
             // Si le paiement devient paye, générer une quittance si elle n'existe pas encore
-            if ($paiement->isDirty('statut') && $paiement->statut === 'paye' && empty($paiement->numero_quittance)) {
+            if ($paiement->isDirty('statut') && $paiement->delivreQuittance() && empty($paiement->numero_quittance)) {
                 $paiement->quittance_generee = true;
                 $paiement->numero_quittance = $paiement->genererNumeroQuittance();
                 $paiement->date_generation_quittance = now()->toDateString();
@@ -233,10 +285,8 @@ class Paiement extends Model
             // Calcule toujours le retard dès qu’on a une date de paiement + échéance
             $paiement->jours_retard = $paiement->calculerJoursRetard();
 
-            // Si pas payé encore et échéance dépassée, on marque retard
-            if (!$paiement->estPaye() && $paiement->date_paiement && $paiement->date_paiement->gt($paiement->date_echeance)) {
-                $paiement->statut = 'retard';
-            }
+            // Le retard est mesuré par `jours_retard` : le statut reste « partiel » tant que
+            // le solde n'est pas réglé, pour permettre l'enregistrement des compléments.
         });
     }
 }

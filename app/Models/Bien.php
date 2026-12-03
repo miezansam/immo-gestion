@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasSequentialReference;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Bien extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasSequentialReference, SoftDeletes;
 
     protected $fillable = [
         'reference',
@@ -50,9 +51,6 @@ class Bien extends Model
         'charges' => 'decimal:2',
         'superficie' => 'decimal:2',
         'date_acquisition' => 'date',
-        'photos' => 'array',
-        'equipements' => 'array',
-        'documents' => 'array',
     ];
 
     // Relations
@@ -147,9 +145,7 @@ class Bien extends Model
 
     public function genererReference()
     {
-        $lastBien = static::orderBy('id', 'desc')->first();
-        $number = $lastBien ? $lastBien->id + 1 : 1;
-        return 'BIE-' . date('Y') . '-' . str_pad($number, 4, '0', STR_PAD_LEFT);
+        return static::nextReference('reference', 'BIE');
     }
 
 

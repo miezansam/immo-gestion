@@ -1,340 +1,104 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" class="h-full">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ImmoGestion - @yield('title')</title>
-
-
-    <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
-
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script>
-        // ─── FONCTIONS SWEETALERT2 GLOBALES ─────────────────────────────────
-
-        /**
-         * Confirmation standard avec SweetAlert2
-         */
-        async function confirmDelete(message = 'Êtes-vous sûr ?') {
-            const result = await Swal.fire({
-                title: 'Confirmation',
-                html: message,
-                icon: 'question',
-                showCancelButton: true,
-                confirmButtonColor: '#dc2626',
-                cancelButtonColor: '#6b7280',
-                confirmButtonText: 'Oui, continuer',
-                cancelButtonText: 'Annuler',
-                allowOutsideClick: false,
-                allowEscapeKey: false,
-            });
-            return result.isConfirmed;
-        }
-
-        /**
-         * Confirmation de déconnexion
-         */
-        async function confirmLogout() {
-            const result = await Swal.fire({
-                title: 'Déconnexion',
-                html: 'Êtes-vous sûr de vouloir vous déconnecter ?',
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonColor: '#ef4444',
-                cancelButtonColor: '#6b7280',
-                confirmButtonText: 'Oui, me déconnecter',
-                cancelButtonText: 'Annuler',
-                allowOutsideClick: false,
-                allowEscapeKey: false,
-            });
-            return result.isConfirmed;
-        }
-
-        /**
-         * Confirmation de (dés)activation d'un compte
-         */
-        async function confirmToggle(action, userName, form) {
-            const result = await Swal.fire({
-                title: action === 'desactiver' ? 'Désactivation de compte' : 'Activation de compte',
-                html: `Êtes-vous sûr de vouloir ${action === 'desactiver' ? 'désactiver' : 'activer'} le compte de <strong>${userName}</strong> ?`,
-                icon: action === 'desactiver' ? 'warning' : 'question',
-                showCancelButton: true,
-                confirmButtonColor: action === 'desactiver' ? '#dc2626' : '#16a34a',
-                cancelButtonColor: '#6b7280',
-                confirmButtonText: action === 'desactiver' ? 'Oui, désactiver' : 'Oui, activer',
-                cancelButtonText: 'Annuler',
-                allowOutsideClick: false,
-                allowEscapeKey: false,
-            });
-            if (result.isConfirmed && form) {
-                form.submit();
-            }
-            return result.isConfirmed;
-        }
-
-        /**
-         * Alerte simple
-         */
-        function alertWithSweetAlert(message, type = 'info') {
-            Swal.fire({
-                title: type.charAt(0).toUpperCase() + type.slice(1),
-                html: message,
-                icon: type,
-                confirmButtonColor: '#1e293b',
-                confirmButtonText: 'OK',
-                allowOutsideClick: false,
-                allowEscapeKey: false,
-            });
-        }
-
-        /**
-         * Toast (notification)
-         */
-        function toastWithSweetAlert(message, type = 'success', timer = 3000) {
-            const Toast = Swal.mixin({
-                toast: true,
-                position: 'bottom-end',
-                showConfirmButton: false,
-                timer: timer,
-                timerProgressBar: true,
-                didOpen: (toast) => {
-                    toast.onmouseenter = Swal.stopTimer;
-                    toast.onmouseleave = Swal.resumeTimer;
-                }
-            });
-            Toast.fire({
-                icon: type,
-                title: message
-            });
-        }
-    </script>
-
-    {{--  --}}
-    <style>
-        [x-cloak] {
-            display: none !important;
-        }
-    </style>
-
+    @include('layouts.partials.head')
+    <title>@hasSection('title')@yield('title') · @endif ImmoGestion</title>
+    @stack('head')
 </head>
 
-<body class="bg-gray-100 font-sans">
-    <div class="min-h-screen">
-        <nav class="bg-white border-b border-gray-200 sticky top-0 z-50">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div class="flex justify-between items-center h-16">
+<body class="h-full" x-data="{ drawer: false }" @keydown.escape.window="drawer = false">
+    @include('layouts.partials.flash')
 
-                    {{-- Logo --}}
-                    <a href="{{ route('dashboard') }}" class="text-xl font-black uppercase tracking-tighter text-indigo-600">
-                        Immo<span class="text-slate-900">Gestion</span>
-                    </a>
+    {{-- Barre latérale (bureau) --}}
+    <aside class="fixed inset-y-0 left-0 z-40 hidden w-64 lg:block">
+        @include('layouts.partials.sidebar')
+    </aside>
 
-                    {{-- Menu desktop --}}
-                    <div class="hidden lg:flex items-center space-x-8">
-                        <a href="{{ route('dashboard') }}"
-                            class="text-sm font-medium {{ request()->routeIs('dashboard') ? 'text-indigo-600' : 'text-gray-500 hover:text-indigo-600' }}">
-                            <i class="fas fa-chart-line mr-1"></i> Dashboard
-                        </a>
-                        <a href="{{ route('biens.index') }}"
-                            class="text-sm font-medium {{ request()->routeIs('biens.*') ? 'text-indigo-600' : 'text-gray-500 hover:text-indigo-600' }}">
-                            <i class="fas fa-building mr-1"></i> Mes Biens
-                        </a>
-                        <a href="{{ route('locataires.index') }}"
-                            class="text-sm font-medium {{ request()->routeIs('locataires.*') ? 'text-indigo-600' : 'text-gray-500 hover:text-indigo-600' }}">
-                            <i class="fas fa-users mr-1"></i> Locataires
-                        </a>
-                        <a href="{{ route('contrats.index') }}"
-                            class="text-sm font-medium {{ request()->routeIs('contrats.*') ? 'text-indigo-600' : 'text-gray-500 hover:text-indigo-600' }}">
-                            <i class="fas fa-file-contract mr-1"></i> Contrats
-                        </a>
-                        <a href="{{ route('paiements.index') }}"
-                            class="text-sm font-medium {{ request()->routeIs('paiements.*') ? 'text-indigo-600' : 'text-gray-500 hover:text-indigo-600' }}">
-                            <i class="fas fa-hand-holding-usd mr-1"></i> Loyers
-                        </a>
-                        <a href="{{ route('settings.index') }}"
-                            class="text-sm font-medium {{ request()->routeIs('settings.*') ? 'text-indigo-600' : 'text-gray-500 hover:text-indigo-600' }}">
-                            <i class="fas fa-cog mr-1"></i> Paramètres
-                        </a>
-                    </div>
-
-                    {{-- Droite : avatar + hamburger --}}
-                    <div class="flex items-center space-x-3">
-                        @auth
-                            {{-- Avatar (toujours visible) --}}
-                            <div class="hidden sm:block text-right">
-                                <p class="text-sm font-bold text-gray-800">{{ Auth::user()->prenoms }}
-                                    {{ Auth::user()->nom }}</p>
-                                <p class="text-xs text-indigo-500 font-medium capitalize">{{ Auth::user()->role }}</p>
-                            </div>
-                            <div
-                                class="h-9 w-9 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold border border-indigo-200 text-sm">
-                                {{ substr(Auth::user()->prenoms, 0, 1) }}{{ substr(Auth::user()->nom, 0, 1) }}
-                            </div>
-
-                            {{-- Bouton logout desktop --}}
-                            <form method="POST" action="{{ route('logout') }}" class="hidden lg:block"
-                                onsubmit="event.preventDefault(); confirmLogout().then(confirmed => { if(confirmed) this.submit(); })">
-                                @csrf
-                                <button type="submit" class="text-gray-400 hover:text-red-500 transition">
-                                    <i class="fas fa-sign-out-alt"></i>
-                                </button>
-                            </form>
-
-                            {{-- Bouton hamburger mobile --}}
-                            <button id="hamburger"
-                                class="lg:hidden p-2 rounded-md text-gray-500 hover:bg-gray-100 transition"
-                                onclick="toggleMenu()">
-                                <i class="fas fa-bars text-lg"></i>
-                            </button>
-                        @endauth
-                    </div>
-                </div>
-            </div>
-
-            {{-- Menu mobile --}}
-            <div id="mobile-menu" class="lg:hidden hidden border-t border-gray-200 bg-white">
-                <div class="px-4 py-2 space-y-1">
-                    <a href="{{ route('dashboard') }}"
-                        class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium {{ request()->routeIs('dashboard') ? 'bg-indigo-50 text-indigo-600' : 'text-gray-600 hover:bg-gray-50' }}">
-                        <i class="fas fa-chart-line w-4"></i> Dashboard
-                    </a>
-                    <a href="{{ route('biens.index') }}"
-                        class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium {{ request()->routeIs('biens.*') ? 'bg-indigo-50 text-indigo-600' : 'text-gray-600 hover:bg-gray-50' }}">
-                        <i class="fas fa-building w-4"></i> Mes Biens
-                    </a>
-                    <a href="{{ route('locataires.index') }}"
-                        class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium {{ request()->routeIs('locataires.*') ? 'bg-indigo-50 text-indigo-600' : 'text-gray-600 hover:bg-gray-50' }}">
-                        <i class="fas fa-users w-4"></i> Locataires
-                    </a>
-                    <a href="{{ route('contrats.index') }}"
-                        class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium {{ request()->routeIs('contrats.*') ? 'bg-indigo-50 text-indigo-600' : 'text-gray-600 hover:bg-gray-50' }}">
-                        <i class="fas fa-file-contract w-4"></i> Contrats
-                    </a>
-                    <a href="{{ route('paiements.index') }}"
-                        class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium {{ request()->routeIs('paiements.*') ? 'bg-indigo-50 text-indigo-600' : 'text-gray-600 hover:bg-gray-50' }}">
-                        <i class="fas fa-hand-holding-usd w-4"></i> Loyers
-                    </a>
-                    <a href="{{ route('settings.index') }}"
-                        class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium {{ request()->routeIs('settings.*') ? 'bg-indigo-50 text-indigo-600' : 'text-gray-600 hover:bg-gray-50' }}">
-                        <i class="fas fa-cog w-4"></i> Paramètres
-                    </a>
-                    {{-- Logout mobile --}}
-                    <form method="POST" action="{{ route('logout') }}" class="pt-1 border-t border-gray-100"
-                        onsubmit="event.preventDefault(); confirmLogout().then(confirmed => { if(confirmed) this.submit(); })">
-                        @csrf
-                        <button type="submit"
-                            class="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm font-medium text-red-500 hover:bg-red-50">
-                            <i class="fas fa-sign-out-alt w-4"></i> Se déconnecter
-                        </button>
-                    </form>
-                </div>
-            </div>
-        </nav>
-        
-        {{-- DATE & HEURE en bas de la navbar --}}
-        <div class="max-w-7xl mx-auto px-2 sm:px-2 lg:px-2 py-2">
-            <div class="flex justify-center">
-                <div
-                    class="bg-gradient-to-r from-gray-50 to-gray-100 shadow-inner rounded-full border border-gray-200">
-                    <div class="flex items-center space-x-3 text-sm">
-                        <span class="font-medium text-gray-700 tracking-wide">
-                            {{ Carbon\Carbon::now()->locale('fr')->isoFormat('dddd D MMMM YYYY') }}
-                        </span>
-                        <span class="text-gray-400">•</span>
-                        <span class="font-mono text-indigo-600 font-semibold">
-                            {{ Carbon\Carbon::now()->format('H:i') }}
-                        </span>
-                    </div>
-                </div>
-            </div>
+    {{-- Tiroir (mobile) --}}
+    <div x-cloak x-show="drawer" class="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true">
+        <div x-show="drawer" x-transition.opacity.duration.300ms class="absolute inset-0 bg-ink/50 backdrop-blur-[2px]" @click="drawer = false"></div>
+        <div x-show="drawer"
+            x-transition:enter="transition ease-out duration-300" x-transition:enter-start="-translate-x-full" x-transition:enter-end="translate-x-0"
+            x-transition:leave="transition ease-in duration-200" x-transition:leave-start="translate-x-0" x-transition:leave-end="-translate-x-full"
+            class="relative h-full w-72 max-w-[85%] shadow-2xl">
+            @include('layouts.partials.sidebar')
         </div>
-
-        <main class="py-10">
-            <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-
-                {{-- Alertes de Succès --}}
-                @if (session('success'))
-                    <script>
-                        (function() {
-                            let message = @json(session('success'));
-                            if (typeof Swal !== 'undefined') {
-                                Swal.fire({
-                                    title: 'Opération réussie',
-                                    html: message,
-                                    icon: 'success',
-                                    confirmButtonColor: '#10b981',
-                                    confirmButtonText: 'OK',
-                                    allowOutsideClick: false,
-                                    allowEscapeKey: false,
-                                });
-                            } else if (typeof alert !== 'undefined') {
-                                alert(message);
-                            }
-                        })();
-                    </script>
-                @endif
-
-                {{-- Alertes d'Erreur --}}
-                @if ($errors->any())
-                    <script>
-                        (function() {
-                            let errors = @json($errors->all());
-                            let errorHtml = '<ul class="list-disc ml-5 mt-1">';
-                            errors.forEach(function(error) {
-                                errorHtml += '<li>' + error + '</li>';
-                            });
-                            errorHtml += '</ul>';
-                            if (typeof Swal !== 'undefined') {
-                                Swal.fire({
-                                    title: 'Oups ! Des erreurs ont été détectées',
-                                    html: errorHtml,
-                                    icon: 'error',
-                                    confirmButtonColor: '#ef4444',
-                                    confirmButtonText: 'OK',
-                                    allowOutsideClick: false,
-                                    allowEscapeKey: false,
-                                });
-                            } else if (typeof alert !== 'undefined') {
-                                alert('Erreurs: ' + errors.join('\n'));
-                            }
-                        })();
-                    </script>
-                @endif
-
-                @yield('content')
-            </div>
-
-            <script>
-                function toggleMenu() {
-                    const menu = document.getElementById('mobile-menu');
-                    menu.classList.toggle('hidden');
-                }
-            </script>
-
-        </main>
     </div>
 
-    <footer>
-        <div class="bg-gray-800 py-12">
-            <div class="container mx-auto px-6 text-center text-white">
-                <p class="text-sm mb-4">© 2026 ImmoGestion. Tous droits réservés.</p>
-                <div class="space-x-4">
-                    <a href="#" class="text-gray-400 hover:text-gray-200 transition">
-                        <i class="fab fa-facebook-f"></i>
-                    </a>
-                    <a href="#" class="text-gray-400 hover:text-gray-200 transition">
-                        <i class="fab fa-twitter"></i>
-                    </a>
-                    <a href="#" class="text-gray-400 hover:text-gray-200 transition">
-                        <i class="fab fa-linkedin-in"></i>
-                    </a>
-                </div>
-    </footer>
+    <div class="flex min-h-full flex-col lg:pl-64">
+        {{-- Barre supérieure --}}
+        <header class="sticky top-0 z-30 border-b border-gray-200/70 bg-paper/85 backdrop-blur supports-[backdrop-filter]:bg-paper/70">
+            <div class="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
+                <button type="button" class="btn-icon -ml-2 lg:hidden" @click="drawer = true" aria-label="Ouvrir le menu">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
 
+                <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm text-gray-500">
+                        <span class="hidden sm:inline">{{ ucfirst(now()->locale('fr')->isoFormat('dddd D MMMM YYYY')) }}</span>
+                    </p>
+                </div>
+
+                @auth
+                    <div class="relative" x-data="{ open: false }" @click.outside="open = false">
+                        <button type="button" @click="open = !open" class="flex items-center gap-3 rounded-lg py-1.5 pl-1.5 pr-2 transition-colors hover:bg-gray-100" :aria-expanded="open">
+                            <span class="flex h-8 w-8 items-center justify-center rounded-full bg-brand-700 text-xs font-semibold text-white">
+                                {{ mb_strtoupper(mb_substr(Auth::user()->prenoms, 0, 1) . mb_substr(Auth::user()->nom, 0, 1)) }}
+                            </span>
+                            <span class="hidden text-left sm:block">
+                                <span class="block text-sm font-medium leading-tight text-gray-900">{{ Auth::user()->prenoms }} {{ Auth::user()->nom }}</span>
+                                <span class="block text-xs leading-tight text-gray-500">{{ Auth::user()->isAdmin() ? 'Administrateur' : 'Gestionnaire' }}</span>
+                            </span>
+                            <i class="fa-solid fa-chevron-down hidden text-[10px] text-gray-400 transition-transform duration-200 sm:block" :class="open && 'rotate-180'"></i>
+                        </button>
+
+                        <div x-cloak x-show="open"
+                            x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0 -translate-y-1" x-transition:enter-end="opacity-100 translate-y-0"
+                            x-transition:leave="transition ease-in duration-100" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0"
+                            class="absolute right-0 mt-2 w-56 origin-top-right rounded-xl border border-gray-200 bg-white p-1.5 shadow-lift">
+                            <div class="px-3 py-2">
+                                <p class="truncate text-sm font-medium text-gray-900">{{ Auth::user()->email }}</p>
+                            </div>
+                            <div class="my-1 h-px bg-gray-100"></div>
+                            <a href="{{ route('settings.index') }}" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                                <i class="fa-solid fa-gear w-4 text-gray-400"></i> Paramètres
+                            </a>
+                            <form method="POST" action="{{ route('logout') }}" data-confirm="Votre session sera fermée sur cet appareil." data-confirm-title="Se déconnecter ?" data-confirm-button="Se déconnecter">
+                                @csrf
+                                <button type="submit" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                                    <i class="fa-solid fa-arrow-right-from-bracket w-4 text-gray-400"></i> Déconnexion
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                @endauth
+            </div>
+        </header>
+
+        <main class="flex-1">
+            <div class="page-enter">
+                @isset($header)
+                    <div class="mx-auto max-w-7xl px-4 pt-10 sm:px-6 lg:px-8">{{ $header }}</div>
+                @endisset
+
+                @isset($slot)
+                    {{ $slot }}
+                @else
+                    @yield('content')
+                @endisset
+            </div>
+        </main>
+
+        <footer class="border-t border-gray-200/70">
+            <div class="mx-auto flex max-w-7xl flex-col gap-1 px-4 py-6 text-xs text-gray-500 sm:flex-row sm:justify-between sm:px-6 lg:px-8">
+                <p>© {{ now()->year }} ImmoGestion · Gestion locative</p>
+                <p>Montants exprimés en francs CFA (XOF)</p>
+            </div>
+        </footer>
+    </div>
+
+    @stack('scripts')
 </body>
 
 </html>
