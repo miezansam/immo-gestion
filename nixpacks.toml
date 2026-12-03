@@ -1,8 +1,10 @@
 [phases.setup]
-nixPkgs = ["php82", "php82Extensions.mbstring", "php82Extensions.xml", "php82Extensions.curl", "php82Extensions.pdo", "php82Extensions.pdo_mysql", "php82Extensions.tokenizer", "php82Extensions.fileinfo", "composer"]
+nixPkgs = ["php82", "php82Extensions.mbstring", "php82Extensions.xml", "php82Extensions.curl", "php82Extensions.pdo", "php82Extensions.pdo_mysql", "php82Extensions.tokenizer", "php82Extensions.fileinfo", "php82Extensions.gd", "composer", "nodejs_20"]
 
 [phases.build]
-cmds = ["composer install --no-dev --optimize-autoloader"]
+# Les styles et scripts sont compilés par Vite (Tailwind n'est plus chargé depuis un CDN).
+cmds = ["composer install --no-dev --optimize-autoloader", "npm ci", "npm run build"]
 
 [start]
-cmd = "php artisan config:cache && php artisan route:cache && php artisan view:cache && php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=$PORT"
+# Le planificateur (renouvellement / expiration des baux) tourne en arrière-plan du serveur web.
+cmd = "php artisan config:cache && php artisan route:cache && php artisan view:cache && php artisan migrate --force && (php artisan schedule:work > /dev/null 2>&1 &) && php artisan serve --host=0.0.0.0 --port=$PORT"
