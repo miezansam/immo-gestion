@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasSequentialReference;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Contrat extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasSequentialReference, SoftDeletes;
 
     protected $fillable = [
         'numero',
@@ -43,8 +44,6 @@ class Contrat extends Model
         'fichier_pdf',
         'documents_annexes',
         'notes',
-        'date_etat_des_lieux',
-        
     ];
 
     protected $casts = [
@@ -121,12 +120,12 @@ class Contrat extends Model
 
     public function getJoursRestantsAttribute()
     {
-        return $this->date_fin ? now()->diffInDays($this->date_fin, false) : null;
+        return $this->date_fin ? (int) now()->startOfDay()->diffInDays($this->date_fin, false) : null;
     }
 
     public function getMoisRestantsAttribute()
     {
-        return $this->date_fin ? now()->diffInMonths($this->date_fin, false) : null;
+        return $this->date_fin ? (int) now()->diffInMonths($this->date_fin, false) : null;
     }
 
     public function getDateFinFrAttribute()
@@ -144,7 +143,23 @@ class Contrat extends Model
             return null;
         }
 
-        return $this->date_signature->locale('fr')->translatedFormat('d MMMM Y');
+        return $this->date_signature->locale('fr')->translatedFormat('d F Y');
+    }
+
+    /**
+     * Observations de l'état des lieux d'entrée, quel que soit le format stocké
+     * (texte historique ou tableau ['observations' => …]).
+     */
+    public function getEtatLieuxEntreeTexteAttribute(): string
+    {
+        $valeur = $this->etat_lieux_entree;
+
+        if (is_array($valeur)) {
+            return (string) ($valeur['observations'] ?? implode("
+", array_filter($valeur, 'is_string')));
+        }
+
+        return (string) $valeur;
     }
 
     // Scopes
@@ -229,48 +244,13 @@ class Contrat extends Model
 
     public function genererNumero()
     {
-        $year = date('Y');
-        $maxAttempts = 100;
-        $attempt = 0;
-
-        do {
-            // Récupérer le dernier numéro de l'année courante (incluant les soft deletes)
-            $lastNumero = static::withTrashed()
-                ->where('numero', 'like', "CONT-{$year}-%")
-                ->orderByRaw("CAST(SUBSTRING_INDEX(numero, '-', -1) AS UNSIGNED) DESC")
-                ->value('numero');
-
-            // Extraire le numéro séquentiel
-            if ($lastNumero) {
-                preg_match('/CONT-\d+-(\d+)$/', $lastNumero, $matches);
-                $number = isset($matches[1]) ? (int)$matches[1] + 1 : 1;
-            } else {
-                $number = 1;
-            }
-
-            $numero = 'CONT-' . $year . '-' . str_pad($number, 4, '0', STR_PAD_LEFT);
-            $attempt++;
-
-            // Vérifier que ce numéro n'existe pas (y compris les soft deleted)
-            $exists = static::withTrashed()
-                ->where('numero', $numero)
-                ->exists();
-
-            if (!$exists) {
-                return $numero;
-            }
-
-            // Incrémenter et réessayer
-            $number++;
-        } while ($attempt < $maxAttempts);
-
-        throw new \Exception('Impossible de générer un numéro de contrat unique après ' . $maxAttempts . ' tentatives');
+        return static::nextReference('numero', 'CONT');
     }
 
     public function calculerDuree()
     {
         if ($this->date_debut && $this->date_fin) {
-            return $this->date_debut->diffInMonths($this->date_fin);
+            return (int) round($this->date_debut->diffInMonths($this->date_fin));
         }
         return 0;
     }
@@ -282,45 +262,14 @@ class Contrat extends Model
 
         static::creating(function ($contrat) {
             if (empty($contrat->numero)) {
-                $maxAttempts = 5;
-                $attempt = 0;
-                $numero = null;
-
-                // Réessayer jusqu'à 5 fois en cas de conflit
-                do {
-                    $numero = $contrat->genererNumero();
-                    
-                    // Vérifier qu'aucun autre contrat ne porte ce numéro
-                    $exists = static::where('numero', $numero)->exists();
-                    
-                    if (!$exists) {
-                        $contrat->numero = $numero;
-                        break;
-                    }
-                    
-                    $attempt++;
-                    if ($attempt < $maxAttempts) {
-                        // Attendre un peu avant de réessayer
-                        usleep(rand(100, 500) * 1000); // 100-500ms
-                    }
-                } while ($attempt < $maxAttempts);
-
-                if ($attempt >= $maxAttempts) {
-                    throw new \Exception('Impossible de générer un numéro de contrat unique après ' . $maxAttempts . ' tentatives');
-                }
+                $contrat->numero = $contrat->genererNumero();
             }
-            
+
             if ($contrat->date_debut && $contrat->date_fin && !$contrat->duree_mois) {
                 $contrat->duree_mois = $contrat->calculerDuree();
             }
         });
 
-        static::updating(function ($contrat) {
-            // Vérifier si le contrat est expiré
-            if ($contrat->estActif() && $contrat->date_fin && $contrat->date_fin->isPast()) {
-                $contrat->statut = 'expire';
-            }
-        });
     }
 
     
